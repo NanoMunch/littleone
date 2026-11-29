@@ -937,3 +937,22 @@ html.ds-lg .tiles-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } html.
 .sw-night i:nth-child(1) { background: #14161c; } .sw-night i:nth-child(2) { background: #1d2029; } .sw-night i:nth-child(3) { background: #8fb4ff; }
 .sw-slick i:nth-child(1) { background: #e9ecff; } .sw-slick i:nth-child(2) { background: #ffffff; } .sw-slick i:nth-child(3) { background: linear-gradient(135deg, #4b5cff, #8b5cf6); }
 :root:not([data-skin="warm"]) .tile-ic { color: var(--muted); }
+
+/* ---------- guided tour ---------- */
+.tour { position: fixed; inset: 0; z-index: 200; }
+.tour-ring { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: var(--h); border-radius: 16px; box-shadow: 0 0 0 9999px rgba(10, 10, 20, .58); outline: 3px solid #fff; transition: all .25s ease; pointer-events: none; }
+.tour-tip { position: fixed; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; top: var(--ty); transform: translateY(-100%); background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
+.tour-tip.below { transform: none; }
+.tour-n { font-size: .74rem; color: var(--muted); font-weight: 600; }
+.tour-h { margin: 2px 0 4px; font-size: 1.05rem; }
+.tour-p { margin: 0; font-size: .9rem; line-height: 1.45; color: var(--ink); }
+.tour-btns { display: flex; gap: 8px; align-items: center; margin-top: 12px; } .tour-btns > span { flex: 1; }
+.tour-btns [hidden] { display: none; }
+/* ---------- demo ---------- */
+.demo-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--lavender-bg); color: var(--ink); border-radius: 14px; padding: 9px 12px; margin: 0 0 12px; font-size: .84rem; }
+.demo-bar b { flex: 1; min-width: 150px; font-weight: 600; }
+.demo-bar a, .demo-bar button { font: inherit; font-size: .82rem; }
+.demo-bar .go { background: var(--terracotta); color: #fff; border-radius: 999px; padding: 6px 12px; text-decoration: none; font-weight: 600; }
+html[data-mode="dark"] .demo-bar .go { color: #111; }
+.demo-bar .out { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 6px 2px; }
+.demo-own { display: block; text-align: center; text-decoration: none; margin-top: 10px; }

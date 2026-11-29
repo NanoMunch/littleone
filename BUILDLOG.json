@@ -1,5 +1,5 @@
 {
-  "version": "1.35.0",
+  "version": "1.36.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -184,6 +184,10 @@
     {
       "date": "2026-11-29",
       "notes": "1.35.0 New looks: choose Slick, Calm, Warm, Sunny or Night in Settings, You and display, with dark mode following the phone (or always light or dark). Tiles can be Clean (coloured icons), Minimal (one colour with a small dot) or Grouped (labelled rows). Phones already using the app stay on Warm until you choose; new users start on Slick. Tidier Today: the header is now the child's name and the date, sync is a small dot (tap it to refresh and sync), and the refresh button and the People and Share buttons at the bottom are gone. Getting set up shows one suggestion at a time with Next and Hide. Eating and Ate were the same, so there is one Ate tile. Tapping Ate shows + Meal and + Snack first, then today's meals, then the overall level worked out from them. Cards opened from a tile no longer repeat their title inside. Medicines and supplements show in Now 30 minutes before they're due. Insights counts school and care days from the day you started logging."
+    },
+    {
+      "date": "2026-11-29",
+      "notes": "1.36.0 A demo to show people: Settings, Tour and demo, Open the demo. It's the full app with a made-up child, M, and three weeks of entries, kept completely apart from your own log (its own storage, never synced, and your look and tiles aren't changed). It refreshes its dates each day. The demo has a Start your own button that opens a ready-to-send email asking to be set up, and a Leave demo button. A guided tour lights up each part of Today with a note on what it's for; it runs by itself the first time the demo opens and can be replayed from Settings, Tour and demo."
     }
   ]
 }

@@ -2,7 +2,9 @@
 // Stores: "entries" (one record per log entry, keyed by id) and "kv" (settings and sync state).
 // Schema changes must be additive: never delete stores or clear data.
 
-const DB_NAME = 'littleone';
+import { DEMO } from './demo.js';
+
+const DB_NAME = DEMO ? 'littleone-demo' : 'littleone';
 const DB_VERSION = 1;
 let dbPromise = null;
 
@@ -73,4 +75,11 @@ export async function kvDel(key) {
   const tx = db.transaction('kv', 'readwrite');
   tx.objectStore('kv').delete(key);
   return done(tx);
+}
+
+// Demo only: empty the demo database so it can be filled again with fresh dates. Refuses on a real log.
+export async function clearDemo() {
+  if (!DEMO) throw new Error('Not the demo');
+  const db = await openDb(); const tx = db.transaction(['entries', 'kv'], 'readwrite');
+  tx.objectStore('entries').clear(); tx.objectStore('kv').clear(); await done(tx);
 }

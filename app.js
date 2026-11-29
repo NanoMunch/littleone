@@ -1,4 +1,7 @@
-import { getAllEntries, putEntries, kvGet, kvSet, kvDel } from './db.js';
+import { DEMO, startOwnLink, demoUrl, realUrl } from './demo.js';
+import { seedDemo } from './demoseed.js';
+import { startTour, endTour } from './tour.js';
+import { getAllEntries, putEntries, kvGet, kvSet, kvDel, clearDemo } from './db.js';
 import * as Sync from './sync.js';
 import { PRODUCTS, productFor, scaledNutrients, productDose, fmtAmount, standardUnits } from './products.js';
 import { AGE_GROUPS, dayCheck, fmtNum } from './nutrients.js';
@@ -14,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.35.0';
+export const APP_VERSION = '1.36.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1234,7 +1237,7 @@ export function renderToday() {
 }
 function renderSetupCard() {
   const box = $('#setup-card'); if (!box) return;
-  if (isHelper() || cardHidden('setup')) { box.innerHTML = ''; return; }
+  if (isHelper() || DEMO || cardHidden('setup')) { box.innerHTML = ''; return; }
   const h = home(); const items = [];
   if (!S.profile.childName) items.push(['name', "Add your child's name and birth date", 'It tailors the guidance to their age.', 'Open settings']);
   if (!Object.values(h.routine.variants).some((v) => !v.removed)) items.push(['routine', 'Add a bedtime routine', 'A checklist anyone can follow, with notes on where things are.', 'Add']);
@@ -1907,7 +1910,7 @@ function dayFeelWord(r) { return r < 1.5 ? 'calm and easy' : r < 2.5 ? 'mostly f
 const minsOfClock = (t) => { const [h, m] = t.split(':').map(Number); let v = h * 60 + m; if (v < 720) v += 1440; return v; };
 const isHelper = () => S.role === 'helper';
 const homeSrc = () => (isHelper() ? 'family' : 'parent');
-const syncOn = () => !!(isHelper() ? S.fam : S.sync);
+const syncOn = () => !DEMO && !!(isHelper() ? S.fam : S.sync); // the demo never syncs
 function sortEntries(list) {
   return list.sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1)
     : (TOD_RANK[b.tod] ?? 0) - (TOD_RANK[a.tod] ?? 0) || String(b.time || '').localeCompare(String(a.time || '')) || (b.createdAt || 0) - (a.createdAt || 0)));
@@ -1966,6 +1969,7 @@ const SET_PAGES = [
   ['track', 'What I track', () => 'Cards, log areas and Worth knowing'],
   ['sync', 'Sync and backup', () => (S.sync ? `Synced ${ago(S.lastSyncAt)}` : 'Sync is off')],
   ['feedback', 'Feedback', () => 'Tell us what works'],
+  ['demo', 'Tour and demo', () => (DEMO ? 'You are in the demo' : 'How it works, and a demo to show people')],
   ['privacy', 'Privacy, version and updates', () => `Version ${APP_VERSION}`],
 ];
 const SEC_PAGE = [['Your child', 'child'], ['You', 'you'], ['Sync', 'sync'], ['Backup file', 'sync'], ['People who help', 'people'], ['Family members', 'people'], ['Medicines', 'meds'], ['Food', 'food'], ['Feedback', 'feedback'], ['Privacy', 'privacy']];
@@ -1976,11 +1980,13 @@ function addSettingsJump(body) {
   body.querySelectorAll('[data-sgrp]').forEach((f) => pageFor(f.dataset.sgrp).appendChild(f));
   body.querySelectorAll('.set-section').forEach((sec) => { const h = sec.querySelector('h3'); const t = h ? h.textContent.trim() : ''; const m = SEC_PAGE.find(([p]) => t.startsWith(p)); const k = m ? m[1] : 'privacy'; if (h && (t === 'Your child' || t === 'You' || t === 'Privacy' || t === 'Feedback')) h.remove(); pageFor(k).appendChild(sec); });
   const you = pageFor('you'); const disp = document.createElement('div'); disp.className = 'set-section'; disp.innerHTML = displayFieldHTML(); you.appendChild(disp);
+  const dm = document.createElement('div'); dm.className = 'set-section'; dm.innerHTML = demoFieldHTML(); pageFor('demo').appendChild(dm);
   if (!pages.routines) pageFor('routines');
   const menu = document.createElement('div'); menu.className = 'set-menu';
   menu.innerHTML = SET_PAGES.filter(([k]) => pages[k]).map(([k, l, h]) => { let hint = ''; try { hint = h(); } catch { /* ignore */ } return `<button type="button" class="set-row" data-setpage="${k}"><span><b>${esc(l)}</b><small>${esc(hint)}</small></span><span aria-hidden="true">›</span></button>`; }).join('');
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
+    const dx = ev.target.closest('[data-demo]'); if (dx) { demoAction(dx.dataset.demo); return; }
     const r = ev.target.closest('[data-setpage]'); const bk = ev.target.closest('[data-setback]');
     const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]'); const dk = ev.target.closest('[data-dskin],[data-ddark],[data-dtiles]');
     if (r) { menu.hidden = true; Object.values(pages).forEach((p) => { p.hidden = p.dataset.page !== r.dataset.setpage; }); body.scrollTop = 0; $('#sheet-title').textContent = (SET_PAGES.find((x) => x[0] === r.dataset.setpage) || [])[1] || 'Settings'; }
@@ -2020,8 +2026,36 @@ function showMsg(el, kind, html) { if (!el) return; el.className = `notice ${kin
 // ---------------------------------------------------------------- screens
 function show(screen) { $('#app').dataset.screen = screen; }
 
+// ---- demo and tour
+function renderDemoBar() {
+  if (!DEMO || $('#demo-bar')) return;
+  const b = document.createElement('div'); b.id = 'demo-bar'; b.className = 'demo-bar';
+  b.innerHTML = '<b>Demo with a made-up child, M</b><button type="button" class="go" data-demo="own">Start your own</button><button type="button" class="out" data-demo="leave">Leave demo</button>';
+  b.onclick = (ev) => { const x = ev.target.closest('[data-demo]'); if (x) demoAction(x.dataset.demo); };
+  $('#tab-today').prepend(b);
+}
+function openStartOwn() {
+  openSheet('Start your own', `<p>Tap below and we'll get everything set up for you. You'll have your own private Little One ready within a couple of hours.</p>
+    <p class="hint">Your mail app opens with a short message ready to send. Your family's log is private to you: entries stay on your phones, and backups are locked with a passphrase only you know.</p>
+    <a class="btn primary block demo-own" href="${esc(startOwnLink())}">Start your own</a>`);
+}
+async function demoAction(k) {
+  if (k === 'own') openStartOwn();
+  else if (k === 'tour') { closeSheet(); if (S.tab !== 'today') switchTab('today'); setTimeout(() => startTour(), 350); }
+  else if (k === 'open') location.href = demoUrl();
+  else if (k === 'leave') { endTour(); location.href = realUrl(); }
+  else if (k === 'reset' && DEMO) { try { localStorage.removeItem('lo-tour'); } catch { /* ignore */ } await clearDemo(); location.reload(); }
+}
+function demoFieldHTML() {
+  return DEMO ? `<p class="hint">You're in the demo. Everything here is made up, and changes stay in the demo.</p>
+    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="own">Start your own</button><button type="button" class="chip" data-demo="reset">Reset the demo</button><button type="button" class="chip" data-demo="leave">Leave the demo</button></div>`
+    : `<p class="hint">The tour lights up each part of Today with a note on what it's for. The demo is the app with a made-up child, for showing someone how it works. Your own log isn't touched, and you can come straight back.</p>
+    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="open">Open the demo</button></div>`;
+}
 function showMain(opts = {}) {
   show('main');
+  renderDemoBar();
+  if (DEMO) { let seen = ''; try { seen = localStorage.getItem('lo-tour'); } catch { /* ignore */ } if (!seen) setTimeout(() => { if (S.tab === 'today' || !S.tab) { try { localStorage.setItem('lo-tour', '1'); } catch { /* ignore */ } startTour(); } }, 900); }
   $('#app').dataset.role = isHelper() ? 'helper' : 'parent';
   renderHeader();
   renderDayCard();
@@ -3692,6 +3726,7 @@ function scheduleSync(delay = 1200) {
   syncTimer = setTimeout(runSync, delay);
 }
 export async function runSync() {
+  if (DEMO) return false;
   if (!syncOn()) { setSyncStatus('off'); return null; }
   if (syncing) { syncAgain = true; return null; }
   clearTimeout(syncTimer);
@@ -3961,7 +3996,7 @@ async function submitNewLog(b, btn, withProfile) {
   try {
     const keyRaw = await Sync.createFamily(repo, token, pass);
     if (withProfile) await saveProfileBits(name, $('#su-child', b).value.trim());
-    S.sync = { repo, token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
+    if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo, token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
     await kvSet('setupDone', true);
     closeSheet(); showMain();
     openInvite(true);
@@ -3993,7 +4028,7 @@ function openJoin(withProfile, prefill = '') {
         try {
           const keyRaw = await Sync.joinFamily(inv.repo, inv.token, pass);
           if (withProfile) await saveProfileBits(name);
-          S.sync = { repo: inv.repo, token: inv.token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
+          if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo: inv.repo, token: inv.token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
           await kvSet('setupDone', true);
           closeSheet(); showMain({ sync: false });
           const r = await runSync();
@@ -4196,7 +4231,7 @@ function openUpdateKey() {
         try {
           const info = await new Sync.GitHubStore(repo, token).repoInfo();
           if (!info) throw new Error(`Can't find "${repo}" with this key. Check the key was given access to that repository.`);
-          S.sync = { ...S.sync, repo, token }; await kvSet('sync', S.sync);
+          if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { ...S.sync, repo, token }; await kvSet('sync', S.sync);
           const r = await runSync();
           if (r) { closeSheet(); toast('Key updated and synced'); } else showMsg(msg, 'err', esc(S.syncError ? S.syncError.message : 'Sync failed'));
         } catch (e) { showMsg(msg, 'err', esc(e.message || String(e))); } finally { setBusy(btn, false); }
@@ -5128,7 +5163,12 @@ function setupPullToRefresh() {
 
 // ---------------------------------------------------------------- boot
 async function init() {
-  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
+  if (DEMO) {
+    // The demo refills itself each day so its dates stay current. It has its own database; a real log is never touched.
+    const seeded = await kvGet('demoSeeded'); const t = today();
+    if (seeded !== t) { if (seeded) await clearDemo(); await seedDemo({ kvSet, putEntries, version: APP_VERSION }); }
+    document.documentElement.classList.add('is-demo');
+  } else { try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ } }
   S.deviceId = await kvGet('deviceId');
   if (!S.deviceId) { S.deviceId = Sync.randomId(9); await kvSet('deviceId', S.deviceId); }
   S.myName = (await kvGet('myName')) || '';
@@ -5190,7 +5230,7 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
-  const setupWasDone = !!(await kvGet('setupDone')); settleSkin(setupWasDone);
+  const setupWasDone = !!(await kvGet('setupDone')); settleSkin(setupWasDone && !DEMO);
   if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');
 }

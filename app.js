@@ -14,7 +14,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.34.1';
+export const APP_VERSION = '1.35.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -590,10 +590,11 @@ export function renderEatCard() {
   if (isHelper()) { box.innerHTML = ''; return; }
   const lvl = eatLevel(allEntries(), today()); const ms = mealsToday(); const auto = lvl ? '' : autoEatLevel(ms);
   const sum = [lvl ? EAT_LEVELS[lvl] : auto ? `${EAT_LEVELS[auto]} so far` : '', ms.length ? `${ms.length} meal${ms.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') || 'How they ate';
-  box.innerHTML = foldCard('eat', 'How they ate', sum, `<div class="chips" role="group" aria-label="How they ate today">${Object.entries(EAT_LEVELS).map(([k, l]) => `<button type="button" class="chip" data-eatlvl="${k}" aria-pressed="${lvl === k}">${esc(l)}</button>`).join('')}</div>${auto ? `<p class="hint">${esc(EAT_LEVELS[auto])} so far, worked out from ${ms.length} meal${ms.length === 1 ? '' : 's'} logged. Tap a level to set it yourself.</p>` : ''}
-    ${ms.map((m) => `<button type="button" class="time-row" data-eatedit="${esc(m.id)}"><span><b>${m.kind === 'snack' ? 'Snack' : 'Meal'}${m.title ? `: ${esc(m.title)}` : ''}</b><small>${esc([m.time ? fmtTime(m.time) : '', PORTIONS[m.portion], m.note].filter(Boolean).join(' · '))}</small></span></button>`).join('')}
-    ${foodCfg().mode !== 'off' ? `${foodSummaryHTML(ms)}<div class="chips mt10"><button type="button" class="chip" data-eatadd="meal">Add a meal</button><button type="button" class="chip" data-eatadd="snack">Add a snack</button></div>` : ''}
-    <button type="button" class="chip mt10" data-eatnote="1">Write a longer eating note</button><p class="hint">Only what you log is used. Not logging never reads as not eating.</p>`, false, 'act-card');
+  const on = foodCfg().mode !== 'off';
+  box.innerHTML = foldCard('eat', 'How they ate', sum, `${on ? '<div class="eat-add"><button type="button" class="btn ghost" data-eatadd="meal">+ Meal</button><button type="button" class="btn ghost" data-eatadd="snack">+ Snack</button></div>' : ''}
+    ${ms.length ? `<h4 class="eat-sub">So far</h4>${ms.map((m) => `<button type="button" class="time-row" data-eatedit="${esc(m.id)}"><span><b>${m.kind === 'snack' ? 'Snack' : 'Meal'}${m.title ? `: ${esc(m.title)}` : ''}</b><small>${esc([m.time ? fmtTime(m.time) : '', PORTIONS[m.portion], m.note].filter(Boolean).join(' · '))}</small></span></button>`).join('')}${on ? foodSummaryHTML(ms) : ''}` : ''}
+    <h4 class="eat-sub">Overall today</h4><div class="chips" role="group" aria-label="How they ate today">${Object.entries(EAT_LEVELS).map(([k, l]) => `<button type="button" class="chip${!lvl && auto === k ? ' auto' : ''}" data-eatlvl="${k}" aria-pressed="${lvl === k}">${esc(l)}${!lvl && auto === k ? ' (from meals)' : ''}</button>`).join('')}</div>
+    <p class="hint"><button type="button" class="linkish" data-eatnote="1">Write a longer eating note</button> · Only what you log is used. Not logging never reads as not eating.</p>`, false, 'act-card');
   box.onclick = async (ev) => {
     if (ev.target.closest('[data-eatnote]')) { openLogFor('eating'); return; }
     const l = ev.target.closest('[data-eatlvl]'); const a = ev.target.closest('[data-eatadd]'); const ed = ev.target.closest('[data-eatedit]');
@@ -949,12 +950,15 @@ function openAttendSheet(date, placeId) {
 function afterAttend() { renderCareLine(); renderLunchCard(); renderBreakdownCard(); renderToday(); if (S.tab === 'history') renderHistory(); }
 function attendInsightHTML() {
   const sc = schoolCfg(); if (!sc.on || !sc.places.length) return '';
-  const days = S.insightRange === 'all' ? 90 : Math.min(+S.insightRange, 90); const per = new Map(); const abs = new Map(); let missedMins = 0;
+  // Count only from the first day anything was logged in the app, so a newly added place isn't filled in backwards.
+  const first = allEntries().reduce((m, e) => (e && !e.deleted && e.date && e.date < m ? e.date : m), today());
+  const span = Math.round((Date.parse(today()) - Date.parse(first)) / 86400000) + 1;
+  const days = Math.max(1, Math.min(S.insightRange === 'all' ? 3650 : +S.insightRange, span)); const per = new Map(); const abs = new Map(); let missedMins = 0;
   for (let i = 0; i < days; i++) { const d = addDays(today(), -i); attendDay(sc, d, attEntry).forEach((r) => { const k = r.place.name; const v = per.get(k) || { days: 0, mins: 0 }; if (!r.absent) { v.days++; v.mins += r.mins; } per.set(k, v); if (r.absent) abs.set(r.reason, (abs.get(r.reason) || 0) + 1); const full = r.place.start && r.place.end ? (+r.place.end.slice(0, 2) * 60 + +r.place.end.slice(3)) - (+r.place.start.slice(0, 2) * 60 + +r.place.start.slice(3)) : 0; if (!r.absent && full && r.mins < full) missedMins += full - r.mins; }); }
   if (!per.size) return '';
   const wk = days / 7;
   return `<div class="card"><h3 class="card-title">School and care</h3>${Array.from(per.entries()).map(([k, v]) => `<p>${esc(k)}: ${v.days} day${v.days === 1 ? '' : 's'}${v.mins ? `, about ${fmtDur(Math.round(v.mins / wk))} a week` : ''}</p>`).join('')}
-    ${abs.size ? `<p class="hint">Days away: ${esc(Array.from(abs.entries()).map(([r, n]) => `${ABSENCE[r].toLowerCase()} ${n}`).join(', '))}.</p>` : ''}${missedMins ? `<p class="hint">Part days: about ${esc(fmtDur(missedMins))} missed in total.</p>` : ''}<p class="hint">Last ${days} days.</p></div>`;
+    ${abs.size ? `<p class="hint">Days away: ${esc(Array.from(abs.entries()).map(([r, n]) => `${ABSENCE[r].toLowerCase()} ${n}`).join(', '))}.</p>` : ''}${missedMins ? `<p class="hint">Part days: about ${esc(fmtDur(missedMins))} missed in total.</p>` : ''}<p class="hint">${days < (S.insightRange === 'all' ? 3650 : +S.insightRange) ? `Since you started logging (${days} day${days === 1 ? '' : 's'}).` : `Last ${days} days.`}</p></div>`;
 }
 
 // ---------------------------------------------------------------- Sick days: dose timers, temperatures, reasons
@@ -1112,7 +1116,7 @@ function tileDefs() {
     appts: { label: 'Appointments', em: '🩺', card: 'appt-card', parent: true },
     ask: { label: 'Carer questions', short: 'Questions', em: '💬', card: 'ask-card', parent: true },
   };
-  CATS.forEach((c) => { if (c.k === 'medication' || c.k === 'supplement') return; if (c.k === 'eating') d[`cat:${c.k}`] = { label: c.label, em: c.em, card: 'eat-card', parent: true }; else if (c.k !== 'health' && c.k !== 'sleep') d[`cat:${c.k}`] = { label: c.label, em: c.em, cat: c.k }; });
+  CATS.forEach((c) => { if (c.k === 'medication' || c.k === 'supplement') return; if (c.k === 'eating') return; if (c.k !== 'health' && c.k !== 'sleep') d[`cat:${c.k}`] = { label: c.label, em: c.em, cat: c.k }; });
   if (isHelper()) Object.keys(d).forEach((k) => { if (d[k].parent) delete d[k]; });
   return d;
 }
@@ -1122,6 +1126,7 @@ const GROUP_OF = { ate: 'food', played: 'food', 'cat:eating': 'food', 'cat:selfc
   mood: 'mood', taps: 'mood', 'cat:tantrum': 'mood', 'cat:behaviour': 'mood', 'cat:emotion': 'mood',
   meds: 'health', unwell: 'health', appts: 'health', 'cat:health': 'health', 'cat:medication': 'health', 'cat:supplement': 'health', 'cat:bloodtest': 'health', 'cat:growth': 'health', 'cat:appointment': 'health' };
 const groupOf = (k) => GROUP_OF[k] || 'people';
+const GROUP_NAME = { food: 'Food and play', sleep: 'Sleep and screens', mood: 'Feelings', health: 'Health', people: 'People and wins' };
 const tilesGrouped = () => { try { return localStorage.getItem('lo-tiles-free') !== '1'; } catch { return true; } };
 const orderTiles = (list) => (tilesGrouped() ? TILE_GROUPS.flatMap((g) => list.filter((k) => groupOf(k) === g)) : list);
 const TILE_DEFAULT = ['ate', 'sleep', 'played', 'with', 'meds', 'mood', 'unwell', 'cat:tantrum', 'cat:behaviour', 'screen', 'cat:win'];
@@ -1130,6 +1135,7 @@ function chosenTiles() {
   const d = tileDefs(); let list = null;
   try { list = JSON.parse(localStorage.getItem(isHelper() ? 'lo-tiles-h' : 'lo-tiles') || 'null'); } catch { /* ignore */ }
   if (!Array.isArray(list)) list = isHelper() ? TILE_DEFAULT_HELPER : TILE_DEFAULT;
+  list = Array.from(new Set(list.map((k) => (k === 'cat:eating' ? 'ate' : k)))); // Eating and Ate were the same screen; now one tile
   return list.filter((k) => d[k]).slice(0, 11);
 }
 function saveTiles(list) { try { localStorage.setItem(isHelper() ? 'lo-tiles-h' : 'lo-tiles', JSON.stringify(list)); } catch { /* ignore */ } }
@@ -1137,7 +1143,12 @@ function tileBtn(k, t) { return `<button type="button" class="tile tg-${groupOf(
 function renderTiles() {
   const box = $('#tiles'); if (!box) return;
   const d = tileDefs();
-  box.innerHTML = orderTiles(chosenTiles()).map((k) => tileBtn(k, d[k])).join('') + '<button type="button" class="tile" data-tile="more"><span class="tile-ic" aria-hidden="true">•••</span><span>More</span></button>';
+  const more = '<button type="button" class="tile" data-tile="more"><span class="tile-ic" aria-hidden="true">•••</span><span>More</span></button>';
+  const rows = displayCfg().tiles === 'rows'; box.classList.toggle('tiles-rows', rows);
+  if (rows) {
+    const list = chosenTiles(); const groups = TILE_GROUPS.map((g) => [g, list.filter((k) => groupOf(k) === g)]).filter(([, ks]) => ks.length);
+    box.innerHTML = groups.map(([g, ks], i) => `<div class="tile-grp"><h3 class="tile-grp-h">${esc(GROUP_NAME[g])}</h3><div class="tiles-in">${ks.map((k) => tileBtn(k, d[k])).join('')}${i === groups.length - 1 ? more : ''}</div></div>`).join('') || `<div class="tiles-in">${more}</div>`;
+  } else box.innerHTML = orderTiles(chosenTiles()).map((k) => tileBtn(k, d[k])).join('') + more;
   box.onclick = (ev) => { const b = ev.target.closest('[data-tile]'); if (b) openTile(b.dataset.tile); };
 }
 function restoreSheetCard() {
@@ -1203,7 +1214,7 @@ const NOW_ORDER = ['timer-card', 'lunch-card', 'meds-card', 'routine-card', 'app
 function nowWanted(id) {
   const el = document.getElementById(id); if (!el || !el.innerHTML.trim()) return false;
   if (id === 'timer-card') return !!(S.actRun || S.scrRun || S.careRun);
-  if (id === 'meds-card') return !!S.attn.meds;
+  if (id === 'meds-card') return !!(S.attn.meds || S.medsSoon);
   if (id === 'routine-card') return !!(S.attn.routine || S.rtWindow || (isHelper() && el.innerHTML.trim()));
   if (id === 'appt-card') return !!S.attn.appt;
   if (id === 'ask-card') return !!S.attn.ask;
@@ -1220,12 +1231,6 @@ export function renderToday() {
   const oc = $('#outlook-card'); $('#know-sec').hidden = !(oc && oc.innerHTML.trim());
   renderTiles();
   renderSetupCard();
-  const links = $('#today-links');
-  if (links) {
-    links.innerHTML = isHelper() ? '' : `<button type="button" class="btn ghost" data-tl="people">People and carers<small>Invite family and choose what carers can see</small></button>
-      <button type="button" class="btn ghost" data-tl="export">Share or export a report<small>A PDF or summary for a clinician, or to keep</small></button>`;
-    links.onclick = (ev) => { const b = ev.target.closest('[data-tl]'); if (!b) return; const k = b.dataset.tl; if (k === 'people') openPeople(); else if (k === 'export') switchTab('export'); else openSettings(); };
-  }
 }
 function renderSetupCard() {
   const box = $('#setup-card'); if (!box) return;
@@ -1237,10 +1242,13 @@ function renderSetupCard() {
   if (!Object.values(h.appts).some((a) => !a.removed)) items.push(['appt', 'Add an appointment', 'With reminders and a prompt for how it went.', 'Add']);
   if (!familyMembers(false).length) items.push(['people', 'Invite a carer or family member', 'Choose what they can see.', 'Invite']);
   if (!items.length) { box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="card setup-card"><h3 class="card-title">Getting set up</h3>${items.map(([k, t, d, b]) => `<div class="setup-item"><span><b>${esc(t)}</b><small>${esc(d)}</small></span><button type="button" class="chip" data-setup="${k}">${esc(b)}</button></div>`).join('')}
-    <div class="rt-foot"><button type="button" class="chip" data-setup="hide">Hide this list</button></div></div>`;
+  const i = (S.setupAt || 0) % items.length; const [k0, t0, d0, b0] = items[i];
+  box.innerHTML = `<div class="card setup-card"><div class="setup-top"><span>Getting set up · ${i + 1} of ${items.length}</span><span class="setup-dots" aria-hidden="true">${items.map((_, j) => `<i${j === i ? ' class="on"' : ''}></i>`).join('')}</span></div>
+    <b class="setup-t">${esc(t0)}</b><small class="setup-d">${esc(d0)}</small>
+    <div class="setup-act"><button type="button" class="btn primary sm" data-setup="${k0}">${esc(b0)}</button>${items.length > 1 ? '<button type="button" class="chip" data-setup="next">Next</button>' : ''}<button type="button" class="chip" data-setup="hide">Hide</button></div></div>`;
   box.onclick = (ev) => {
     const b = ev.target.closest('[data-setup]'); if (!b) return; const k = b.dataset.setup;
+    if (k === 'next') { S.setupAt = i + 1; renderSetupCard(); return; }
     if (k === 'name') openSettings(); else if (k === 'routine') openRoutineEditor(); else if (k === 'meds') openMedManage(); else if (k === 'appt') openApptSheet('', {}); else if (k === 'people') openPeople();
     else if (k === 'hide') { S.track.hide = Array.from(new Set([...S.track.hide, 'setup'])); saveTrack(); renderSetupCard(); toast('Hidden. You can bring it back in Settings, What I track.'); }
   };
@@ -1919,16 +1927,38 @@ function toast(msg, action) {
 const SET_GROUPS = [['Food and lunch box', 'Food'], ['Your child', 'Child'], ['You', 'You'], ['Family and carers', 'People'], ['People', 'People'], ['Medicines', 'Medicines'], ['Sync', 'Sync'], ['Backup file', 'Backup'], ['Feedback', 'Feedback'], ['Privacy', 'Privacy']];
 // Settings as a short menu: each line opens its own page with a Back button. The sections are moved, not rebuilt, so their
 // handlers keep working.
-function displayCfg() { try { const d = JSON.parse(localStorage.getItem('lo-display') || '{}') || {}; return { size: ['std', 'lg', 'xl'].includes(d.size) ? d.size : 'std', icons: d.icons === 'emoji' ? 'emoji' : 'line' }; } catch { return { size: 'std', icons: 'line' }; } }
-function applyDisplay() { const d = displayCfg(); const r = document.documentElement; r.classList.toggle('ds-lg', d.size === 'lg'); r.classList.toggle('ds-xl', d.size === 'xl'); r.classList.toggle('ic-emoji', d.icons === 'emoji'); }
+const SKINS = [['slick', 'Slick'], ['calm', 'Calm'], ['warm', 'Warm'], ['sunny', 'Sunny'], ['night', 'Night']];
+const TILE_STYLES = [['clean', 'Clean', 'Coloured icons'], ['mono', 'Minimal', 'One colour, small dot'], ['rows', 'Grouped', 'Labelled rows']];
+function displayCfg() {
+  let d = {}; try { d = JSON.parse(localStorage.getItem('lo-display') || '{}') || {}; } catch { /* ignore */ }
+  return { size: ['std', 'lg', 'xl'].includes(d.size) ? d.size : 'std', icons: d.icons === 'emoji' ? 'emoji' : 'line',
+    skin: SKINS.some(([k]) => k === d.skin) ? d.skin : 'slick', tiles: TILE_STYLES.some(([k]) => k === d.tiles) ? d.tiles : 'clean', dark: d.dark === 'on' || d.dark === 'off' ? d.dark : 'auto' };
+}
+function saveDisplay(d) { try { localStorage.setItem('lo-display', JSON.stringify(d)); } catch { /* ignore */ } }
+const darkMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function applyDisplay() {
+  const d = displayCfg(); const r = document.documentElement;
+  r.classList.toggle('ds-lg', d.size === 'lg'); r.classList.toggle('ds-xl', d.size === 'xl'); r.classList.toggle('ic-emoji', d.icons === 'emoji');
+  r.classList.toggle('tl-mono', d.tiles === 'mono'); r.classList.toggle('tl-rows', d.tiles === 'rows');
+  const dark = d.skin === 'night' || d.dark === 'on' || (d.dark === 'auto' && !!(darkMQ && darkMQ.matches));
+  r.dataset.skin = d.skin; r.dataset.mode = dark ? 'dark' : 'light';
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', ({ warm: dark ? '#120d0a' : '#3d2b1f', calm: dark ? '#121a18' : '#f3f6f4', sunny: dark ? '#2a2140' : '#ffcf5c', night: '#14161c', slick: dark ? '#1b1d3a' : '#e9ecff' })[d.skin]);
+}
+if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', () => applyDisplay());
+// People who were using the app before skins arrived keep the look they know until they choose.
+function settleSkin(existing) { let d = {}; try { d = JSON.parse(localStorage.getItem('lo-display') || '{}') || {}; } catch { /* ignore */ } if (!d.skin) { d.skin = existing ? 'warm' : 'slick'; saveDisplay(d); applyDisplay(); } }
 function displayFieldHTML() {
   const d = displayCfg();
-  return `<div class="field"><span class="label">Text and tile size</span><div class="chips">${[['std', 'Standard'], ['lg', 'Large'], ['xl', 'Extra large']].map(([k, l]) => `<button type="button" class="chip" data-dsize="${k}" aria-pressed="${d.size === k}">${l}</button>`).join('')}</div></div>
+  return `<div class="field"><span class="label">Look</span><div class="skin-pick">${SKINS.map(([k, l]) => `<button type="button" data-dskin="${k}" aria-pressed="${d.skin === k}"><span class="sw sw-${k}"><i></i><i></i><i></i></span>${l}</button>`).join('')}</div></div>
+    <div class="field"><span class="label">Dark mode</span><div class="chips">${[['auto', 'Follow the phone'], ['off', 'Always light'], ['on', 'Always dark']].map(([k, l]) => `<button type="button" class="chip" data-ddark="${k}" aria-pressed="${d.dark === k}"${d.skin === 'night' ? ' disabled' : ''}>${l}</button>`).join('')}</div>${d.skin === 'night' ? '<p class="hint">Night is always dark.</p>' : ''}</div>
+    <div class="field"><span class="label">Tiles</span><div class="chips">${TILE_STYLES.map(([k, l, h]) => `<button type="button" class="chip" data-dtiles="${k}" aria-pressed="${d.tiles === k}">${l}<span class="n">${h}</span></button>`).join('')}</div></div>
+    <div class="field"><span class="label">Text and tile size</span><div class="chips">${[['std', 'Standard'], ['lg', 'Large'], ['xl', 'Extra large']].map(([k, l]) => `<button type="button" class="chip" data-dsize="${k}" aria-pressed="${d.size === k}">${l}</button>`).join('')}</div></div>
     <div class="field"><span class="label">Icons</span><div class="chips">${[['line', 'Line icons'], ['emoji', 'Colourful emoji']].map(([k, l]) => `<button type="button" class="chip" data-dicons="${k}" aria-pressed="${d.icons === k}">${l}</button>`).join('')}</div><p class="hint">Only on this phone.</p></div>`;
 }
 const SET_PAGES = [
   ['child', 'Your child', () => [S.profile.childName, S.profile.childBirth].filter(Boolean).join(' · ') || 'Name, age, sleep guide'],
-  ['you', 'You and display', () => `${S.myName || 'Your name'} · ${({ std: 'Standard', lg: 'Large', xl: 'Extra large' })[displayCfg().size]} size`],
+  ['you', 'You and display', () => `${S.myName || 'Your name'} · ${(SKINS.find(([k]) => k === displayCfg().skin) || [])[1]} look · ${({ std: 'Standard', lg: 'Large', xl: 'Extra large' })[displayCfg().size]} size`],
   ['people', 'People and carers', () => `${peopleList(false).length} people`],
   ['meds', 'Medicines and supplements', () => `${Object.values(medPlans()).filter((p) => !p.removed).length} in the plan`],
   ['routines', 'Routines and appointments', () => 'Bedtime routine, days ahead, appointments'],
@@ -1952,14 +1982,15 @@ function addSettingsJump(body) {
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
     const r = ev.target.closest('[data-setpage]'); const bk = ev.target.closest('[data-setback]');
-    const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]');
+    const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]'); const dk = ev.target.closest('[data-dskin],[data-ddark],[data-dtiles]');
     if (r) { menu.hidden = true; Object.values(pages).forEach((p) => { p.hidden = p.dataset.page !== r.dataset.setpage; }); body.scrollTop = 0; $('#sheet-title').textContent = (SET_PAGES.find((x) => x[0] === r.dataset.setpage) || [])[1] || 'Settings'; }
     else if (bk) { menu.hidden = false; Object.values(pages).forEach((p) => { p.hidden = true; }); body.scrollTop = 0; $('#sheet-title').textContent = 'Settings'; }
-    else if (ds || di) {
+    else if (ds || di || dk) {
       const d = displayCfg(); if (ds) d.size = ds.dataset.dsize; if (di) d.icons = di.dataset.dicons;
-      try { localStorage.setItem('lo-display', JSON.stringify(d)); } catch { /* ignore */ }
-      $$('[data-dsize]', body).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dsize === d.size))); $$('[data-dicons]', body).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.dicons === d.icons)));
-      applyDisplay(); if (di) { toast('Changing icons…'); setTimeout(() => location.reload(), 600); }
+      if (dk) { if (dk.dataset.dskin) d.skin = dk.dataset.dskin; if (dk.dataset.ddark) d.dark = dk.dataset.ddark; if (dk.dataset.dtiles) d.tiles = dk.dataset.dtiles; }
+      saveDisplay(d);
+      const sec = (ds || di || dk).closest('.set-section'); if (sec) sec.innerHTML = displayFieldHTML();
+      applyDisplay(); renderTiles(); if (di) { toast('Changing icons…'); setTimeout(() => location.reload(), 600); }
     }
   });
 }
@@ -2011,8 +2042,10 @@ function showMain(opts = {}) {
 
 function renderHeader() {
   const n = S.profile.childName;
-  if (isHelper()) { $('#child-line').textContent = `${n ? `For ${n}` : 'Family log'} · ${S.myName || 'Family'}`; return; }
-  $('#child-line').textContent = n ? `${possessive(n)} journal` : 'Add your child\'s name in Settings';
+  const t = $('#head-title'); if (t) t.textContent = n ? `${possessive(n)} day` : 'Little One';
+  const d = new Date().toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/,/g, '');
+  if (isHelper()) { $('#child-line').textContent = `${d} · ${S.myName || 'Family'}`; return; }
+  $('#child-line').textContent = n ? d : 'Add your child\'s name in Settings';
 }
 
 export function switchTab(tab) {
@@ -2611,6 +2644,8 @@ function settleClock(el) {
 }
 // Back in the app after a while: an untouched form moves to the current date and time.
 function refreshFormClock() {
+  renderHeader();
+  if ((S.tab === 'today' || !S.tab) && $('#app').dataset.screen === 'main') { try { renderRoutineCard(); if (S.sheetCard !== 'meds-card') renderMedsCard(); renderToday(); } catch (e) { /* ignore */ } }
   if (S.tab === 'today' || !S.tab) renderOutlook();
   const el = $('#log-form'); const st = el && el._st;
   if (!st || st.mode !== 'new' || st.timeTouched || st.dateTouched) return;
@@ -3829,7 +3864,7 @@ function updateSyncPill() {
   const map = { off: ['off', 'Not synced'], pending: ['pending', 'Syncing…'], busy: ['busy', 'Syncing…'], ok: ['ok', 'Synced'], offline: ['pending', 'Offline'], error: ['error', 'Sync problem'] };
   const [state, text] = syncOn() ? (map[S.syncStatus] || map.ok) : map.off;
   pill.dataset.state = state; $('#sync-text').textContent = text;
-  pill.setAttribute('aria-label', `Sync status: ${text}`);
+  pill.setAttribute('aria-label', `Sync status: ${text}. Tap to refresh.`); pill.title = text;
 }
 
 // ---------------------------------------------------------------- setup flows
@@ -4621,17 +4656,18 @@ async function linkDoseLog(doseIdStr, info) {
   const it = info.item;
   await saveActivity({ id: lid, createdAt: cur && cur.createdAt ? cur.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'supplement', med: it.med, dose: it.dose, contents: it.contents || [], product: it.product || '', units: it.units || '', title: '', notes: 'From the daily plan', sev: 0, src: 'parent', srcName: S.myName || 'Me', date: info.date, time: info.time, tod: todForTime(info.time) || 'Morning', fromPlan: info.planId });
 }
+const SOON_MIN = 30; // doses show in Now this many minutes before they're due
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 export function renderMedsCard() {
   const box = $('#meds-card'); if (!box) return;
-  setAttn('meds', false);
+  setAttn('meds', false); S.medsSoon = false;
   if (isHelper() || cardHidden('meds')) { box.innerHTML = ''; return; }
   const t = today(); const plans = medPlans(); const active = Object.fromEntries(Object.entries(plans).filter(([, p]) => activeOn(p, t) && (!S.medView || p.kind === S.medView)));
   if (!Object.keys(active).length && !S.medView) { box.innerHTML = ''; return; }
   const doses = medDoses(); const rows = todayRows(active, doses.filter((d) => d.date === t), t, nowMin());
   const prn = Object.entries(active).filter(([, p]) => isPrn(p));
   const stat = [['taken', 'Taken'], ['late', 'Late'], ['missed', 'Missed']];
-  const rowHTML = rows.map((r) => `<div class="med-row"><div class="med-name"><b>💊 ${esc(r.plan.name)}</b><small>${esc([r.plan.dose, fmtTime(r.slot)].filter(Boolean).join(' · '))}${r.overdue ? ` · due ${r.overdue >= 60 ? fmtDur(r.overdue) : `${r.overdue} min`} ago` : ''}</small>${r.dose ? `<small>${r.status === 'missed' ? 'Missed' : r.status === 'late' ? 'Given late' : r.status === 'backup' ? `Gave backup${r.dose.backupName ? `: ${esc(r.dose.backupName)}` : ''}` : 'Taken'}${r.dose.takenAt ? ` at ${esc(fmtTime(r.dose.takenAt))}` : ''} · ${esc(r.dose.srcName || r.dose.by || '')}</small>` : ''}</div>
+  const rowHTML = rows.map((r) => `<div class="med-row"><div class="med-name"><b>💊 ${esc(r.plan.name)}</b><small>${esc([r.plan.dose, fmtTime(r.slot)].filter(Boolean).join(' · '))}${r.overdue ? ` · due ${r.overdue >= 60 ? fmtDur(r.overdue) : `${r.overdue} min`} ago` : !r.status && hmMin(r.slot) - nowMin() > 0 && hmMin(r.slot) - nowMin() <= SOON_MIN ? ` · in ${hmMin(r.slot) - nowMin()} min` : ''}</small>${r.dose ? `<small>${r.status === 'missed' ? 'Missed' : r.status === 'late' ? 'Given late' : r.status === 'backup' ? `Gave backup${r.dose.backupName ? `: ${esc(r.dose.backupName)}` : ''}` : 'Taken'}${r.dose.takenAt ? ` at ${esc(fmtTime(r.dose.takenAt))}` : ''} · ${esc(r.dose.srcName || r.dose.by || '')}</small>` : ''}</div>
     <div class="act-btns">${stat.map(([k, l]) => `<button type="button" class="chip" data-dose="${esc(r.id)}|${r.slot}|${k}" aria-pressed="${r.status === k}">${l}</button>`).join('')}${r.plan.backups.length ? `<button type="button" class="chip${r.plan.oos ? ' chip-hi' : ''}" data-bkp="${esc(r.id)}|${r.slot}" aria-pressed="${r.status === 'backup'}">Gave backup</button>` : ''}</div>${r.plan.oos ? `<small class="med-oos">Out of stock${r.plan.backups.length ? `, so the backup (${esc(r.plan.backups[0].med)}) is the one to give` : ''}.</small>` : ''}</div>`).join('');
   const prnHTML = prn.map(([id, p]) => {
     const st = prnStatus(p, doses.filter((d) => d.planId === id), Date.now());
@@ -4645,8 +4681,9 @@ export function renderMedsCard() {
   const msum = (rows.length ? `${given} of ${rows.length} given${off ? ` · ${off} missed` : ''}` : 'As needed only') + (nextGoal ? ` · ${nextGoal.short}` : '');
   box.innerHTML = foldCard('meds', S.medView === 'supplement' ? 'Supplements' : S.medView === 'medicine' ? 'Medicines' : 'Medicines and supplements', msum, `${!rowHTML && !prn.length ? `<p class="hint">No ${S.medView === 'supplement' ? 'supplements' : 'medicines'} in the plan yet. Add one with Manage the list.</p>` : ''}${rowHTML}${prnHTML}${goalHTML}
     ${off ? '<p class="hint">A dose was missed. Noting how the day goes helps show whether it made a difference.</p>' : late ? '<p class="hint">A dose was given late today.</p>' : ''}
-    <div class="act-btns mt10"><button type="button" class="chip" data-act="med-effect">Note an effect</button>${S.medView ? `<button type="button" class="chip" data-act="one-off">Log a one-off ${S.medView === 'supplement' ? 'supplement' : 'dose'}</button>` : ''}<button type="button" class="chip" data-act="med-manage">Manage the list</button></div>`, rows.some((r) => r.overdue && r.status !== 'taken' && r.status !== 'late'), 'act-card');
+    <div class="act-btns mt10"><button type="button" class="chip" data-act="med-effect">Note an effect</button>${S.medView ? `<button type="button" class="chip" data-act="one-off">Log a one-off ${S.medView === 'supplement' ? 'supplement' : 'dose'}</button>` : ''}<button type="button" class="chip" data-act="med-manage">Manage the list</button></div>`, rows.some((r) => (r.overdue && r.status !== 'taken' && r.status !== 'late') || (!r.status && hmMin(r.slot) - nowMin() >= 0 && hmMin(r.slot) - nowMin() <= SOON_MIN)), 'act-card');
   setAttn('meds', rows.some((r) => r.overdue && !['taken', 'late', 'missed'].includes(r.status)));
+  S.medsSoon = rows.some((r) => !r.status && !r.overdue && hmMin(r.slot) - nowMin() >= 0 && hmMin(r.slot) - nowMin() <= SOON_MIN);
   box.onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     const refresh = () => { renderMedsCard(); renderOutlook(); if (S.tab === 'insights') renderInsights(); };
@@ -5120,7 +5157,7 @@ async function init() {
   pruneLunchPhotos();
   setTimeout(() => { whatsNewNote(); }, 1500);
   const lb = $('#log-back'); if (lb) lb.onclick = () => { S.fromTile = false; $('#log-form').classList.remove('from-tile'); switchTab('today'); };
-  setInterval(() => { try { if (document.visibilityState === 'visible' && $('#app').dataset.screen === 'main' && S.tab === 'today') { renderRoutineCard(); renderApptCard(); renderToday(); } } catch (e) { /* ignore */ } }, 60000);
+  setInterval(() => { try { if (document.visibilityState === 'visible' && $('#app').dataset.screen === 'main' && S.tab === 'today') { renderRoutineCard(); renderApptCard(); if (S.sheetCard !== 'meds-card') renderMedsCard(); renderToday(); } } catch (e) { /* ignore */ } }, 60000);
 
   document.addEventListener('click', (ev) => {
     const t = ev.target.closest('[data-act]'); if (!t) return;
@@ -5134,14 +5171,12 @@ async function init() {
   $$('.tabbar [data-tab]').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   const ex = $('#open-export'); if (ex) ex.onclick = () => switchTab('export');
   $('#open-settings').onclick = openSettings;
-  $('#refresh-btn').onclick = refreshApp;
   $('#fb-fab').onclick = openFeedback;
   setupPullToRefresh();
   $('#sync-pill').onclick = async () => {
-    if (!syncOn()) { openSettings(); return; }
+    if (!syncOn()) { toast('Not synced. Set up sync in Settings, Sync and backup.'); return; }
     if (S.syncStatus === 'error') { openSettings(); return; }
-    const r = await runSync();
-    if (r) toast('Synced just now'); else if (S.syncError) toast(S.syncError.message);
+    refreshApp();
   };
   let searchTimer = null;
   $('#search').oninput = (ev) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { S.hist.q = ev.target.value; S.hist.limit = 60; renderHistory(); }, 150); };
@@ -5155,7 +5190,8 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
-  if (await kvGet('setupDone')) { showMain(); return; }
+  const setupWasDone = !!(await kvGet('setupDone')); settleSkin(setupWasDone);
+  if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');
 }
 

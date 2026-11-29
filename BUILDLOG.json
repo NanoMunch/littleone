@@ -1,5 +1,5 @@
 {
-  "version": "1.36.0",
+  "version": "1.36.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -188,6 +188,10 @@
     {
       "date": "2026-11-29",
       "notes": "1.36.0 A demo to show people: Settings, Tour and demo, Open the demo. It's the full app with a made-up child, M, and three weeks of entries, kept completely apart from your own log (its own storage, never synced, and your look and tiles aren't changed). It refreshes its dates each day. The demo has a Start your own button that opens a ready-to-send email asking to be set up, and a Leave demo button. A guided tour lights up each part of Today with a note on what it's for; it runs by itself the first time the demo opens and can be replayed from Settings, Tour and demo."
+    },
+    {
+      "date": "2026-11-29",
+      "notes": "1.36.1 A guide to Little One (PDF) for parents and carers, opened from Settings, Tour, guide and demo. The tour's notes always stay on screen. The demo now has lunch boxes planned and packed. Lunch box ticks match the chosen look."
     }
   ]
 }

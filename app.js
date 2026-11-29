@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.36.0';
+export const APP_VERSION = '1.36.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1969,7 +1969,7 @@ const SET_PAGES = [
   ['track', 'What I track', () => 'Cards, log areas and Worth knowing'],
   ['sync', 'Sync and backup', () => (S.sync ? `Synced ${ago(S.lastSyncAt)}` : 'Sync is off')],
   ['feedback', 'Feedback', () => 'Tell us what works'],
-  ['demo', 'Tour and demo', () => (DEMO ? 'You are in the demo' : 'How it works, and a demo to show people')],
+  ['demo', 'Tour, guide and demo', () => (DEMO ? 'You are in the demo' : 'How it works, a guide, and a demo to show people')],
   ['privacy', 'Privacy, version and updates', () => `Version ${APP_VERSION}`],
 ];
 const SEC_PAGE = [['Your child', 'child'], ['You', 'you'], ['Sync', 'sync'], ['Backup file', 'sync'], ['People who help', 'people'], ['Family members', 'people'], ['Medicines', 'meds'], ['Food', 'food'], ['Feedback', 'feedback'], ['Privacy', 'privacy']];
@@ -2048,9 +2048,9 @@ async function demoAction(k) {
 }
 function demoFieldHTML() {
   return DEMO ? `<p class="hint">You're in the demo. Everything here is made up, and changes stay in the demo.</p>
-    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="own">Start your own</button><button type="button" class="chip" data-demo="reset">Reset the demo</button><button type="button" class="chip" data-demo="leave">Leave the demo</button></div>`
+    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="own">Start your own</button><a class="chip" href="guide/Little-One-Guide.pdf" target="_blank" rel="noopener">Read the guide (PDF)</a><button type="button" class="chip" data-demo="reset">Reset the demo</button><button type="button" class="chip" data-demo="leave">Leave the demo</button></div>`
     : `<p class="hint">The tour lights up each part of Today with a note on what it's for. The demo is the app with a made-up child, for showing someone how it works. Your own log isn't touched, and you can come straight back.</p>
-    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="open">Open the demo</button></div>`;
+    <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="open">Open the demo</button><a class="chip" href="guide/Little-One-Guide.pdf" target="_blank" rel="noopener">Read the guide (PDF)</a></div>`;
 }
 function showMain(opts = {}) {
   show('main');

@@ -941,8 +941,7 @@ html.ds-lg .tiles-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } html.
 /* ---------- guided tour ---------- */
 .tour { position: fixed; inset: 0; z-index: 200; }
 .tour-ring { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: var(--h); border-radius: 16px; box-shadow: 0 0 0 9999px rgba(10, 10, 20, .58); outline: 3px solid #fff; transition: all .25s ease; pointer-events: none; }
-.tour-tip { position: fixed; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; top: var(--ty); transform: translateY(-100%); background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
-.tour-tip.below { transform: none; }
+.tour-tip { position: fixed; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; top: var(--ty); background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
 .tour-n { font-size: .74rem; color: var(--muted); font-weight: 600; }
 .tour-h { margin: 2px 0 4px; font-size: 1.05rem; }
 .tour-p { margin: 0; font-size: .9rem; line-height: 1.45; color: var(--ink); }
@@ -956,3 +955,6 @@ html.ds-lg .tiles-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } html.
 html[data-mode="dark"] .demo-bar .go { color: #111; }
 .demo-bar .out { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 6px 2px; }
 .demo-own { display: block; text-align: center; text-decoration: none; margin-top: 10px; }
+:root[data-skin="slick"] #now .card input[type="checkbox"], :root[data-skin="slick"] #now .card .chk { border-color: rgba(255, 255, 255, .7); accent-color: #fff; }
+:root:not([data-skin="warm"]) .lb-tick { border-color: var(--terracotta); } :root:not([data-skin="warm"]) .lb-tick[aria-pressed="true"] { background: var(--terracotta); }
+:root[data-skin="slick"] #now .lb-tick { border-color: rgba(255, 255, 255, .8); } :root[data-skin="slick"] #now .lb-tick[aria-pressed="true"] { background: #fff; box-shadow: inset 0 0 0 3px #6a5cf6; }

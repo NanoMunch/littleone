@@ -88,6 +88,14 @@ export async function seedDemo({ kvSet, putEntries, version }) {
     if (rnd() < 0.12) add({ id: id(), cat: 'behaviour', date: d, time: '16:30', sev: 2, title: 'Hard to leave the park', notes: 'Countdown warnings helped' });
     if (rnd() < 0.1) add({ id: id(), cat: 'emotion', date: d, time: '08:30', sev: 1, title: 'Worried about the swimming carnival' });
   }
+  // lunch boxes: today's packed, and the list for the next school day ready for whoever packs it
+  const isSch = (k) => { const w = day(k).getDay(); return w >= 1 && w <= 5; };
+  const listMT = [{ name: 'Apple slices', where: 'Fruit bowl' }, { name: 'Cheese and crackers', where: 'Fridge, top shelf' }];
+  const listLU = [{ name: 'Ham and cheese sandwich', where: 'Make in the morning' }, { name: 'Cucumber sticks', where: 'Fridge drawer' }, { name: 'Yoghurt pouch', where: 'Fridge door' }];
+  if (isSch(0)) { add({ id: lunchId(T, 'mt'), cat: 'lunch', breakId: 'mt', items: listMT.map((x) => ({ ...x, done: true })), date: T, time: '' }); add({ id: lunchId(T, 'lu'), cat: 'lunch', breakId: 'lu', items: listLU.map((x) => ({ ...x, done: true })), date: T, time: '' }); }
+  let nx = 1; while (!isSch(nx)) nx++;
+  add({ id: lunchId(D(nx), 'mt'), cat: 'lunch', breakId: 'mt', items: [{ name: 'Mandarin', where: 'Fruit bowl' }, { name: 'Popcorn', where: 'Pantry, top shelf' }], listBy: 'Alex', date: D(nx), time: '' });
+  add({ id: lunchId(D(nx), 'lu'), cat: 'lunch', breakId: 'lu', items: [{ name: 'Wrap with chicken and lettuce', where: 'Chicken in the fridge' }, { name: 'Cucumber sticks', where: 'Fridge drawer' }, { name: 'Banana bread', where: 'Freezer, defrost overnight' }], note: 'Water bottle is in the car', listBy: 'Alex', date: D(nx), time: '' });
   // the illness: a fever, temperatures, paracetamol, and a day off school
   const s0 = D(-sickAgo); const s1 = D(-sickAgo + 1);
   add({ id: `sick${s0.replace(/-/g, '')}`, cat: 'sickday', reasons: ['fever', 'cold'], date: s0, time: '' });

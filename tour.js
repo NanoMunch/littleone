@@ -33,9 +33,12 @@ export function startTour({ onEnd } = {}) {
     const r = t.getBoundingClientRect(); const pad = 6; const ring = el.querySelector('.tour-ring');
     ring.style.setProperty('--x', `${r.left - pad}px`); ring.style.setProperty('--y', `${r.top - pad}px`);
     ring.style.setProperty('--w', `${r.width + pad * 2}px`); ring.style.setProperty('--h', `${r.height + pad * 2}px`);
-    const tip = el.querySelector('.tour-tip'); const below = r.top + r.height / 2 < window.innerHeight / 2;
-    tip.classList.toggle('below', below); tip.style.setProperty('--ty', below ? `${Math.min(r.bottom + 14, window.innerHeight - 220)}px` : `${Math.max(12, r.top - 14)}px`);
+    const tip = el.querySelector('.tour-tip');
     el.querySelector('.tour-n').textContent = `${i + 1} of ${steps.length}`; el.querySelector('.tour-h').textContent = h; el.querySelector('.tour-p').textContent = p;
+    // Put the note below or above the lit-up part, whichever has room, and always keep it on screen.
+    const vh = window.innerHeight; const th = tip.offsetHeight || 200; const room = vh - r.bottom; const below = room >= th + 24 || room > r.top;
+    const y = below ? Math.min(r.bottom + 14, vh - th - 12) : Math.max(12, r.top - 14 - th);
+    tip.style.setProperty('--ty', `${Math.max(12, y)}px`);
     el.querySelector('[data-tour="back"]').hidden = i === 0;
     el.querySelector('[data-tour="next"]').textContent = i === steps.length - 1 ? 'Done' : 'Next';
     el.querySelector('[data-tour="next"]').focus({ preventScroll: true });

@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.36.1';
+export const APP_VERSION = '1.37.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1162,7 +1162,7 @@ function restoreSheetCard() {
 function openTile(k) {
   if (k === 'more') { openMoreTiles(); return; }
   const t = tileDefs()[k]; if (!t) return;
-  if (t.cat) { openLogFor(t.cat); return; }
+  if (t.cat) { openQuick(t.cat); return; }
   if (t.fn === 'unwell') { if (isHelper()) openLogFor('health'); else openUnwellSheet(); return; }
   if (t.fn === 'temp') { openTempSheet(); return; }
   if (k === 'meds' && !S.medView) { openSheet('Medicines and supplements', '<div class="tiles tiles-2"><button type="button" class="tile tg-health" data-mv="supplement"><span class="tile-ic" aria-hidden="true">🧪</span><span>Supplements</span></button><button type="button" class="tile tg-health" data-mv="medicine"><span class="tile-ic" aria-hidden="true">💊</span><span>Medicine</span></button></div>', { onMount: (b) => { b.onclick = (ev) => { const x = ev.target.closest('[data-mv]'); if (!x) return; closeSheet(); S.medView = x.dataset.mv; openTile('meds'); }; } }); return; }
@@ -1179,6 +1179,63 @@ function openLogFor(cat) {
   closeSheet(); S.fromTile = true; switchTab('log'); $('#log-form').classList.add('from-tile');
   const b = $(`#log-form .cat-btn[data-cat="${cat}"]`);
   if (b && b.getAttribute('aria-pressed') !== 'true') b.click();
+}
+// ---- One-tap logging. Tap a tile, tap what happened, and it's saved. A message offers Undo and Add detail.
+const QUICK_CATS = new Set(['sleep', 'behaviour', 'emotion', 'tantrum', 'win', 'social', 'development', 'selfcare', 'lesson', 'school', 'other']);
+const SIZED = new Set(['behaviour', 'emotion', 'tantrum']);
+function quickOptions(cat) {
+  if (cat === 'sleep') {
+    const h = new Date().getHours();
+    const o = { wake: ['☀️', 'Woke up', 'wake'], bed: ['🌙', 'Went to sleep', 'bed'], waking: ['👀', 'Night wake-up', 'waking'] };
+    const order = h >= 5 && h < 12 ? ['wake', 'bed', 'waking'] : h >= 23 || h < 5 ? ['waking', 'bed', 'wake'] : ['bed', 'waking', 'wake'];
+    return order.map((k) => ({ em: o[k][0], label: o[k][1], set: { sleep: o[k][2], ...(k === 'waking' ? { awake: QUICK_AWAKE } : {}) } }));
+  }
+  if (SIZED.has(cat)) return [['Small', 1], ['Medium', 2], ['Big', 3]].map(([l, s]) => ({ em: CAT[cat].em, label: `${l} ${CAT[cat].label.toLowerCase()}`, set: { sev: s } }));
+  return [{ em: CAT[cat].em, label: `Save ${cat === 'win' ? 'a win' : CAT[cat].label.toLowerCase()}`, set: {} }];
+}
+function quickTime(off) {
+  // Returns { date, time } for "now", "n minutes ago" or a picked clock time (a time later than now means yesterday).
+  if (typeof off === 'string') { const t = off; const n = new Date(); const later = hmMin(t) > n.getHours() * 60 + n.getMinutes(); return { date: later ? addDays(today(), -1) : today(), time: t }; }
+  const d = new Date(Date.now() - off * 60000); return { date: ymd(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+}
+function openQuick(cat) {
+  if (!QUICK_CATS.has(cat)) { openLogFor(cat); return; }
+  const opts = quickOptions(cat); let when = 0;
+  const title = cat === 'sleep' ? 'Sleep' : CAT[cat].label;
+  const draw = () => `${cat === 'sleep' ? '' : `<input class="input" id="q-what" maxlength="160" autocomplete="off" placeholder="${esc(CAT[cat].ph)} (optional)">`}
+    <div class="q-opts">${opts.map((o, i) => `<button type="button" class="q-opt${i === 0 ? ' first' : ''}" data-q="${i}"><span class="q-em" aria-hidden="true">${o.em}</span><span><b>${esc(o.label)}</b><small>Tap to save</small></span></button>`).join('')}</div>
+    <div class="q-when" role="group" aria-label="When">${[[0, 'Now'], [10, '10 min ago'], [30, '30 min ago'], ['pick', 'Pick…']].map(([v, l]) => `<button type="button" class="chip" data-qw="${v}" aria-pressed="${when === v || (v === 'pick' && typeof when === 'string')}">${l}</button>`).join('')}</div>
+    <input class="input" type="time" id="q-time"${typeof when === 'string' ? '' : ' hidden'} value="${typeof when === 'string' ? when : nowHHMM()}">
+    <p class="q-more"><button type="button" class="linkish" data-qfull="1">${cat === 'sleep' ? 'Nap or something else' : 'More detail'}</button></p>`;
+  openSheet(title, draw(), { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const w = ev.target.closest('[data-qw]');
+      if (w) { const v = w.dataset.qw; const keep = ($('#q-what', b) || {}).value || ''; when = v === 'pick' ? ($('#q-time', b).value || nowHHMM()) : +v; b.innerHTML = draw(); if ($('#q-what', b)) $('#q-what', b).value = keep; if (v === 'pick') $('#q-time', b).focus(); return; }
+      if (ev.target.closest('[data-qfull]')) { openLogFor(cat); return; }
+      const q = ev.target.closest('[data-q]'); if (!q) return;
+      if (typeof when === 'string') when = $('#q-time', b).value || when;
+      const o = opts[+q.dataset.q]; const { date, time } = quickTime(when); const what = (($('#q-what', b) || {}).value || '').trim();
+      const now = Date.now();
+      const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, date, tod: todForTime(time) || currentTod(), time, cat,
+        src: homeSrc(), srcName: S.myName || 'Me', title: what.slice(0, 160), notes: '', sev: NO_CONCERN.has(cat) ? 1 : 0, ...o.set };
+      S.entries.set(e.id, e);
+      try { await putEntries([e]); } catch (err) { toast("Couldn't save on this phone: " + (err.message || err)); return; }
+      scheduleSync(); closeSheet(); renderDependent();
+      const label = cat === 'sleep' ? o.label : `${CAT[cat].label}${SIZED.has(cat) ? ` (${o.label.split(' ')[0].toLowerCase()})` : ''}`;
+      toastSaved(`${label} · ${fmtTime(time)}${date !== today() ? ' yesterday' : ''}${cat === 'sleep' && o.set.sleep === 'wake' ? sleptLine(e) : ''}`, e.id);
+    };
+  } });
+}
+function sleptLine(wake) {
+  // "· slept 11 h 5 min" when last night's bedtime is logged.
+  const bed = allEntries().filter((x) => x && !x.deleted && x.cat === 'sleep' && x.sleep === 'bed' && x.time && (x.date === wake.date || x.date === addDays(wake.date, -1)))
+    .map((x) => ({ x, at: Date.parse(`${x.date}T${x.time}`) })).filter((y) => y.at < Date.parse(`${wake.date}T${wake.time}`)).sort((p, q) => q.at - p.at)[0];
+  if (!bed) return ''; const mins = Math.round((Date.parse(`${wake.date}T${wake.time}`) - bed.at) / 60000);
+  return mins > 0 && mins < 18 * 60 ? ` · slept ${fmtDur(mins)}` : '';
+}
+function toastSaved(msg, id) {
+  toast(msg, { label: 'Undo', fn: async () => { const prev = S.entries.get(id); if (!prev) return; const tomb = { id, deleted: true, updatedAt: Date.now(), by: S.myName || '' }; S.entries.set(id, tomb); await putEntries([tomb]); scheduleSync(); renderDependent(); toast('Removed'); } },
+    { label: 'Add detail', fn: () => openEntry(id) });
 }
 function openMoreTiles() {
   const d = tileDefs(); const mine = new Set(chosenTiles());
@@ -1225,12 +1282,128 @@ function nowWanted(id) {
   if (id === 'plan-card') return isHelper();
   return false;
 }
+// ---- Morning and evening prompts (parents only). Morning: confirm last night from the usual pattern.
+// Evening, from 6pm: a short wrap-up of how the day went, any dose not ticked, and the lunch box.
+const GUESS_MIN_NIGHTS = 5; const WRAP_FROM_H = 18;
+function dismissed(k) { try { return localStorage.getItem(`lo-pr-${k}`) === today(); } catch { return false; } }
+function dismiss(k) { try { localStorage.setItem(`lo-pr-${k}`, today()); } catch { /* ignore */ } }
+const median = (xs) => { const s = xs.slice().sort((p, q) => p - q); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const mhm = (m) => { const x = ((Math.round(m / 5) * 5) % 1440 + 1440) % 1440; return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`; };
+function sleepEntries() { return allEntries().filter((e) => e && !e.deleted && e.cat === 'sleep' && e.time && (e.sleep === 'bed' || e.sleep === 'wake')); }
+function bedFor(es, d) { // the bedtime for the night that ends on morning d
+  return es.filter((e) => e.sleep === 'bed' && ((e.date === addDays(d, -1) && hmMin(e.time) >= 15 * 60) || (e.date === d && hmMin(e.time) < 5 * 60)))
+    .sort((p, q) => (p.date + p.time < q.date + q.time ? 1 : -1))[0];
+}
+export function sleepPattern(es = sleepEntries(), t = today()) {
+  const beds = []; const wakes = [];
+  for (let i = 1; i <= 14; i++) {
+    const d = addDays(t, -i); const w = es.filter((e) => e.sleep === 'wake' && e.date === d && hmMin(e.time) >= 4 * 60 && hmMin(e.time) < 12 * 60).sort((p, q) => (p.time < q.time ? -1 : 1))[0]; const b = bedFor(es, d);
+    if (w && b) { beds.push(b.date === d ? hmMin(b.time) + 1440 : hmMin(b.time)); wakes.push(hmMin(w.time)); }
+  }
+  if (beds.length < GUESS_MIN_NIGHTS) return null;
+  return { bed: mhm(median(beds)), wake: mhm(median(wakes)), n: beds.length };
+}
+function morningGuess() {
+  if (isHelper()) return null; const h = new Date().getHours(); if (h < 5 || h >= 12 || dismissed('am')) return null;
+  const es = sleepEntries(); const t = today();
+  if (es.some((e) => e.sleep === 'wake' && e.date === t)) return null;
+  const p = sleepPattern(es, t); if (!p) return null;
+  if (hmMin(p.wake) > nowMin()) return null; // not their usual wake time yet
+  return { p, bed: bedFor(es, t) };
+}
+function wrapItems() {
+  if (isHelper() || new Date().getHours() < WRAP_FROM_H || dismissed('pm')) return null;
+  const t = today(); const out = [];
+  if (!myDayfeel(t) && !dismissed('pm-feel')) out.push({ k: 'feel' });
+  const plans = Object.fromEntries(Object.entries(medPlans()).filter(([, p]) => activeOn(p, t)));
+  todayRows(plans, medDoses().filter((d) => d.date === t), t, nowMin()).filter((r) => !r.status && hmMin(r.slot) <= nowMin()).slice(0, 3).forEach((r) => out.push({ k: 'dose', r }));
+  const w = lunchWhen(); if (w && w.rate && !dismissed('pm-lunch')) out.push({ k: 'lunch' });
+  return out.length ? out : null;
+}
+function renderPrompts() {
+  const box = $('#prompt-card'); if (!box) return;
+  S.wrapDoses = new Set(); S.wrapLunch = false;
+  const g = morningGuess(); const w = !g && wrapItems();
+  if (g) {
+    const { p, bed } = g; const wake = hmMin(p.wake) > nowMin() ? nowHHMM() : p.wake;
+    box.innerHTML = `<div class="card prompt guess"><div class="pr-top"><span aria-hidden="true">🌙</span><b>Last night</b><button type="button" class="pr-x" data-pr="am-x" aria-label="Not now">✕</button></div>
+      <p>${bed ? `Asleep at <b>${esc(fmtTime(bed.time))}</b>. Woke about <b>${esc(fmtTime(wake))}</b>?` : `Asleep about <b>${esc(fmtTime(p.bed))}</b>, woke about <b>${esc(fmtTime(wake))}</b>`}<small>Based on the last ${p.n} nights</small></p>
+      <div class="pr-btns"><button type="button" class="now-btn go" data-pr="am-ok">That's right</button><button type="button" class="now-btn" data-pr="am-adj">Adjust</button></div></div>`;
+  } else if (w) {
+    w.filter((i) => i.k === 'dose').forEach((i) => S.wrapDoses.add(`${i.r.id}|${i.r.slot}`)); S.wrapLunch = w.some((i) => i.k === 'lunch');
+    const row = (i) => {
+      if (i.k === 'feel') return `<div class="pr-q"><small>How was today?</small><div class="pr-feel">${DAYFEEL.map(([v, , l]) => `<button type="button" data-pr="feel|${v}">${esc(({ 1: 'Easy', 2: 'Mostly fine', 3: 'Bumpy', 4: 'Hard' })[v] || l)}</button>`).join('')}</div></div>`;
+      if (i.k === 'dose') return `<div class="pr-q row"><small>${esc(i.r.plan.name)} · ${esc(fmtTime(i.r.slot))}</small><span><button type="button" class="pr-b" data-pr="dose|${esc(i.r.id)}|${i.r.slot}|taken">Given</button><button type="button" class="pr-b o" data-pr="dose|${esc(i.r.id)}|${i.r.slot}|missed">Missed</button></span></div>`;
+      return '<div class="pr-q row"><small>Lunch box came home</small><span><button type="button" class="pr-b" data-pr="lunch">Rate it</button><button type="button" class="pr-b o" data-pr="lunch-x">Skip</button></span></div>';
+    };
+    box.innerHTML = `<div class="card prompt wrapup"><div class="pr-top"><span aria-hidden="true">✨</span><b>Wrap up today</b><small>${w.length} quick one${w.length === 1 ? '' : 's'}</small></div>${w.map(row).join('')}<button type="button" class="pr-done" data-pr="pm-x">Done for today</button></div>`;
+  } else box.innerHTML = '';
+  box.onclick = async (ev) => {
+    const b = ev.target.closest('[data-pr]'); if (!b) return; const [k, x, y, z] = b.dataset.pr.split('|');
+    if (k === 'am-x') { dismiss('am'); renderToday(); return; }
+    if (k === 'am-adj') { openQuick('sleep'); return; }
+    if (k === 'am-ok' && g) {
+      const now = Date.now(); const list = []; const t = today(); const wake = hmMin(g.p.wake) > nowMin() ? nowHHMM() : g.p.wake;
+      const mk = (date, time, sleep) => ({ id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, date, tod: todForTime(time) || currentTod(), time, cat: 'sleep', sleep, src: homeSrc(), srcName: S.myName || 'Me', title: '', notes: '', sev: 0 });
+      if (!g.bed) list.push(mk(hmMin(g.p.bed) >= 15 * 60 ? addDays(t, -1) : t, g.p.bed, 'bed'));
+      const we = mk(t, wake, 'wake'); list.push(we);
+      list.forEach((e) => S.entries.set(e.id, e)); await putEntries(list); scheduleSync(); renderDependent();
+      toast(`Last night logged${sleptLine(we)}`, { label: 'Undo', fn: async () => { const tombs = list.map((e) => ({ id: e.id, deleted: true, updatedAt: Date.now(), by: S.myName || '' })); tombs.forEach((e) => S.entries.set(e.id, e)); await putEntries(tombs); scheduleSync(); renderDependent(); toast('Removed'); } }, { label: 'Add detail', fn: () => openEntry(we.id) });
+      return;
+    }
+    if (k === 'feel') { await setDayFeel(today(), +x); renderDependent(); toast('Saved how today went'); return; }
+    if (k === 'dose') { await setDose(x, today(), y, z); renderMedsCard(); renderToday(); return; }
+    if (k === 'lunch') { openRateSheet(today()); return; }
+    if (k === 'lunch-x') { dismiss('pm-lunch'); renderToday(); return; }
+    if (k === 'pm-x') { dismiss('pm'); renderToday(); }
+  };
+}
+// Now is a short list: one line and one button for each thing that needs you. The full card opens in a sheet.
+const NOW_META = { 'timer-card': ['⏱', 'Timer running', 'Open'], 'lunch-card': ['🎒', 'Lunch box', 'Open'], 'meds-card': ['💊', 'Medicines and supplements', 'Open'], 'routine-card': ['🛁', 'Bedtime routine', 'Open'], 'appt-card': ['🩺', 'Appointments', 'Open'], 'ask-card': ['💬', 'Carer questions', 'Open'], 'plan-card': ['📅', 'Days ahead', 'Open'] };
+function dueDoseRows() {
+  if (isHelper()) return [];
+  const t = today(); const plans = Object.fromEntries(Object.entries(medPlans()).filter(([, p]) => activeOn(p, t)));
+  const nm = nowMin();
+  return todayRows(plans, medDoses().filter((d) => d.date === t), t, nm).filter((r) => !r.status && (r.overdue || (hmMin(r.slot) - nm >= 0 && hmMin(r.slot) - nm <= SOON_MIN)));
+}
+function nowRows() {
+  const rows = [];
+  NOW_ORDER.forEach((id) => {
+    if (S.sheetCard === id || !nowWanted(id)) return;
+    const el = document.getElementById(id); const [em, t0, btn] = NOW_META[id];
+    if (id === 'meds-card') {
+      const due = dueDoseRows().filter((r) => !(S.wrapDoses && S.wrapDoses.has(`${r.id}|${r.slot}`)));
+      if (due.length) { due.slice(0, 3).forEach((r) => rows.push({ id, em, title: r.plan.name, sub: `${r.plan.dose ? `${r.plan.dose} · ` : ''}${r.overdue ? `due ${fmtTime(r.slot)}, ${r.overdue >= 60 ? fmtDur(r.overdue) : `${r.overdue} min`} ago` : `due ${fmtTime(r.slot)} · in ${hmMin(r.slot) - nowMin()} min`}`, btn: 'Given', act: `given|${r.id}|${r.slot}`, hi: !!r.overdue })); }
+      return;
+    }
+    const title = (($('.fold-title', el) || {}).textContent || '').trim() || t0;
+    const sub = (($('.fold-sum', el) || {}).textContent || '').trim();
+    let s2 = sub; if (id === 'lunch-card') { const w = lunchWhen(); if (S.wrapLunch && w && w.pack) s2 = 'Pack for tomorrow'; else if (S.wrapLunch) return; }
+    rows.push({ id, em, title, sub: s2, btn: id === 'routine-card' && !/done|of/.test(sub) ? 'Start' : btn, act: `open|${id}` });
+  });
+  return rows;
+}
+function openCardSheet(id) {
+  const el = document.getElementById(id); if (!el) return;
+  const f = el.querySelector('[data-fold]'); if (f) S.fold[f.dataset.fold] = true;
+  const fn = CARD_RENDER()[id]; if (fn) fn();
+  const title = (($('.fold-title', el) || {}).textContent || '').trim() || NOW_META[id][1];
+  openSheet(title, '<div id="tile-slot"></div>');
+  $('#tile-slot').appendChild(el); S.sheetCard = id; renderToday();
+}
 export function renderToday() {
   const panel = $('#tab-today'); if (!panel) return;
-  renderSickStrip(); renderLunchCard(); renderCareLine();
+  renderSickStrip(); renderLunchCard(); renderCareLine(); renderPrompts();
   const now = $('#now'); const store = $('#card-store');
-  NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (nowWanted(id)) now.appendChild(el); else if (el.parentNode !== store) store.appendChild(el); });
-  $('#now-sec').hidden = !now.children.length;
+  NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (el.parentNode !== store) store.appendChild(el); });
+  const rows = nowRows();
+  now.innerHTML = rows.length ? `<div class="card now-list">${rows.map((r) => `<div class="now-row${r.hi ? ' hi' : ''}"><span class="now-ic" aria-hidden="true">${r.em}</span><button type="button" class="now-txt" data-nact="open|${r.id}"><b>${esc(r.title)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button><button type="button" class="now-btn${r.act.startsWith('given') ? ' go' : ''}" data-nact="${esc(r.act)}">${esc(r.btn)}</button></div>`).join('')}</div>` : '';
+  now.onclick = async (ev) => {
+    const b = ev.target.closest('[data-nact]'); if (!b) return; const [k, x, y] = b.dataset.nact.split('|');
+    if (k === 'open') openCardSheet(x);
+    else if (k === 'given') { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); } }); }
+  };
+  $('#now-sec').hidden = !rows.length;
   const oc = $('#outlook-card'); $('#know-sec').hidden = !(oc && oc.innerHTML.trim());
   renderTiles();
   renderSetupCard();
@@ -1918,10 +2091,11 @@ function sortEntries(list) {
 
 // ---------------------------------------------------------------- toast & sheet
 let toastTimer = null;
-function toast(msg, action) {
-  const t = $('#toast'); const btn = $('#toast-action');
+function toast(msg, action, action2) {
+  const t = $('#toast'); const btn = $('#toast-action'); const b2 = $('#toast-action2');
   $('#toast-text').textContent = msg;
   if (action) { btn.hidden = false; btn.textContent = action.label; btn.onclick = () => { t.classList.remove('show'); action.fn(); }; } else { btn.hidden = true; btn.onclick = null; }
+  if (b2) { if (action2) { b2.hidden = false; b2.textContent = action2.label; b2.onclick = () => { t.classList.remove('show'); action2.fn(); }; } else { b2.hidden = true; b2.onclick = null; } }
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2600);

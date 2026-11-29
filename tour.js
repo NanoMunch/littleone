@@ -3,8 +3,9 @@
 const STEPS = [
   ['#head-title', 'Their day at a glance', 'The top shows whose day it is and the date. The dot beside it shows sync: green when your phones are in step. Tap it to refresh.'],
   ['#care-line', 'Where they are today', 'School, daycare or care for today, with times. Tap Not going or part day for sick days, holidays, appointments or a late start, and email or text the school from there.'],
-  ['#now-sec', 'Now', 'Only what needs you soon: a medicine or supplement due in the next half hour, tonight’s routine, lunch boxes to pack or rate. It disappears when there’s nothing to do.'],
-  ['#tiles', 'Log with one tap', 'Each tile logs something: what they ate, sleep, mood, a tantrum, a win, time with someone. More has the rest. You choose which tiles show and their order in Settings.'],
+  ['#prompt-card .prompt', 'Quick check-ins', 'In the morning this confirms last night’s sleep in one tap. From 6pm it wraps up the day: how it went, anything not ticked, the lunch box.'],
+  ['#now-sec', 'Now', 'Only what needs you soon, one line each with its own button: a medicine due in the next half hour, tonight’s routine, a lunch box to pack or rate. It disappears when there’s nothing to do.'],
+  ['#tiles', 'Log with one tap', 'Tap a tile, then tap what happened: it saves straight away, with Undo and Add detail. More has the rest, and you choose which tiles show in Settings.'],
   ['[data-tile="sleep"]', 'Sleep', 'Log when they went to sleep and woke up. The app works out how long they slept and later shows how sleep and good or hard days go together.'],
   ['[data-tile="ate"]', 'Eating', 'Add a meal or snack and roughly how much was eaten. It gives a rough picture of the day, never calories. Not logging never counts as not eating.'],
   ['[data-tile="unwell"]', 'Sick days', 'Mark an unwell day with what’s going on, track temperatures through the day, and see when the next dose of paracetamol can be given.'],

@@ -54,7 +54,7 @@ export async function seedDemo({ kvSet, putEntries, version }) {
     add({ id: id(), cat: 'sleep', sleep: 'bed', date: D(-i - 1), time: hm(bed) });
     if (sick || rnd() < 0.15) add({ id: id(), cat: 'sleep', sleep: 'waking', date: d, time: hm(60 + Math.floor(rnd() * 180)), awake: sick ? '30' : '10', tod: 'Overnight', notes: sick ? 'Hot and unsettled' : 'Bad dream, settled quickly' });
     const wake = 6 * 60 + 30 + Math.floor(rnd() * 40) + (dow === 6 || dow === 0 ? 30 : 0);
-    if (!isToday || nowM > wake) add({ id: id(), cat: 'sleep', sleep: 'wake', date: d, time: hm(wake) });
+    if (!isToday) add({ id: id(), cat: 'sleep', sleep: 'wake', date: d, time: hm(wake) }); // today's wake is left for the morning 'Last night' card
     if (isToday) {
       if (nowM > 7 * 60 + 15) add({ id: id(), cat: 'eat', kind: 'meal', portion: 'most', foods: ['cereal', 'milk', 'fruit'], title: 'Porridge with banana', date: d, time: '07:15' });
       if (nowM > 8 * 60 + 5) add({ id: doseId(VITD, d, '08:00'), cat: 'meddose', planId: VITD, date: d, slot: '08:00', status: 'taken', takenAt: '08:05', time: '08:05' });

@@ -1,5 +1,5 @@
 {
-  "version": "1.36.1",
+  "version": "1.37.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -192,6 +192,10 @@
     {
       "date": "2026-11-29",
       "notes": "1.36.1 A guide to Little One (PDF) for parents and carers, opened from Settings, Tour, guide and demo. The tour's notes always stay on screen. The demo now has lunch boxes planned and packed. Lunch box ticks match the chosen look."
+    },
+    {
+      "date": "2026-11-29",
+      "notes": "1.37.0 Logging in one tap: tap a tile, tap what happened, and it's saved, with Undo and Add detail in the message. Sleep puts the likely choice first for the time of day; tantrum, behaviour and emotion ask small, medium or big; 10 min ago, 30 min ago or Pick a time for logging later. Save stays pinned at the bottom of forms and sheets. Now is a short list, one line and one button each (Given for a dose that's due, Open or Start for the rest). Mornings: once five nights are logged, a Last night card guesses bedtime and wake-up so one tap logs the night. From 6pm: Wrap up today asks how the day went, any dose not ticked, and the lunch box. Both are for parents. The guide and tour are updated."
     }
   ]
 }

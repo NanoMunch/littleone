@@ -1018,3 +1018,7 @@ html[data-mode="dark"] .prompt.wrapup { color: #111; } html[data-mode="dark"] .p
 .pr-done { display: block; margin: 10px auto 0; border: 0; background: none; color: inherit; opacity: .85; text-decoration: underline; font: inherit; font-size: .82rem; cursor: pointer; }
 :root[data-skin] #now .card.now-list .now-txt small { color: var(--muted); }
 :root[data-skin] #now .card.now-list .now-row.hi .now-txt small { color: var(--alert, #b4432f); }
+
+/* routine in a sheet: no extra Done chip above the list (each step has its own) */
+#tile-slot .rt-card .fold-top { display: none; }
+.rt-text .rt-done { display: block; padding: 2px 0 0; text-align: left; font-size: .8rem; }

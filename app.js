@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.37.0';
+export const APP_VERSION = '1.37.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1444,11 +1444,38 @@ function ticksFor(date) {
   S.entries.forEach((e) => { if (e && e.cat === 'tick' && !e.deleted && e.date === date) out[e.stepId] = { at: e.at, skip: !!e.skip, by: e.by }; });
   return out;
 }
-async function tickStep(date, step, mode) {
-  const id = tickId(date, step.id, whoId()); const now = Date.now();
+async function tickStep(date, step, mode, at) {
+  // at: when it was actually done (ms). Defaults to now; "Change time" passes an earlier or later time.
+  const id = tickId(date, step.id, whoId()); const now = Date.now(); const when = at || now; const hm = hmFromMs(when);
   if (mode === 'clear') await deleteActivity({ id });
-  else await saveActivity({ id, createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'tick', stepId: step.id, at: now, skip: mode === 'skip', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date, time: nowHHMM(), tod: todOf(nowHHMM()) });
-  renderRoutineCard(); if (S.tab === 'insights') renderInsights();
+  else await saveActivity({ id, createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'tick', stepId: step.id, at: when, skip: mode === 'skip', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date, time: hm, tod: todOf(hm) });
+  renderRoutineCard(); renderToday(); if (S.tab === 'insights') renderInsights(); if (S.tab === 'history') renderHistory();
+  if (mode === 'done' && !at) toast(`${step.text} done ${fmtTime(hm)}`, { label: 'Change time', fn: () => openTickTime(date, step) });
+}
+function openTickTime(date, step) {
+  const tk = ticksFor(date)[step.id]; const cur = tk ? hmFromMs(tk.at) : nowHHMM();
+  openSheet(`${step.text}: done at`, `<div class="field"><label class="label" for="tk-time">Time it was done</label><input class="input" type="time" id="tk-time" value="${cur}"></div>
+    <button type="button" class="btn primary block" data-act="tk-save">Save time</button>`, { onMount: (b) => {
+    b.onclick = async (ev) => {
+      if (!ev.target.closest('[data-act="tk-save"]')) return; const v = $('#tk-time', b).value; if (!v) return;
+      const [y, mo, d] = date.split('-').map(Number); let ms = new Date(y, mo - 1, d, +v.slice(0, 2), +v.slice(3)).getTime();
+      if (hmMin(v) < 5 * 60 && hmMin(step.time) >= 12 * 60) ms += 86400000; // just after midnight belongs to the same night
+      closeSheet(); await tickStep(date, step, tk && tk.skip ? 'skip' : 'done', ms); toast(`${step.text}: ${fmtTime(v)}`);
+    };
+  } });
+}
+// History shows each night's routine as one line: each step with the time it was done, or skipped.
+function routineAsEntries() {
+  const r = isHelper() ? (planData() && planData().routine) : home().routine; if (!r) return [];
+  const steps = {}; Object.values(r.variants || {}).forEach((v) => (v.steps || []).forEach((s) => { steps[s.id] = s; }));
+  const by = new Map();
+  S.entries.forEach((e) => { if (e && e.cat === 'tick' && !e.deleted && e.date && steps[e.stepId]) { if (!by.has(e.date)) by.set(e.date, []); by.get(e.date).push(e); } });
+  return Array.from(by.entries()).map(([date, ts]) => {
+    ts.sort((p, q) => p.at - q.at); const done = ts.filter((x) => !x.skip);
+    const first = hmFromMs((done[0] || ts[0]).at);
+    return { id: `rt:${date}`, cat: 'sleep', date, time: first, tod: todOf(first), title: `Bedtime routine: ${done.length} done${ts.length > done.length ? `, ${ts.length - done.length} skipped` : ''}`,
+      notes: ts.map((x) => `${steps[x.stepId].text} ${x.skip ? 'skipped' : fmtTime(hmFromMs(x.at))}`).join(' · '), sev: 0, src: ts[0].src, srcName: ts[0].srcName, by: ts[0].by, createdAt: ts[0].at, updatedAt: ts[ts.length - 1].updatedAt || ts[0].at, _rt: 1 };
+  });
 }
 // Questions and notes from carers (entries of kind 'ask'), and the parents' answers (profile.home.qa).
 const askEntries = () => Array.from(S.entries.values()).filter((e) => e && e.cat === 'ask' && !e.deleted && e.text);
@@ -1489,7 +1516,7 @@ export function renderRoutineCard() {
     const s = i.step; const here = ix === st.here ? `<li class="rt-here" aria-label="Now"><span>Now ${esc(fmtTime(now))}</span></li>` : '';
     const doneTxt = i.state === 'done' && i.tick ? `Done ${fmtTime(hmFromMs(i.tick.at))}${i.tick.by && i.tick.by !== S.myName ? ` by ${esc(i.tick.by)}` : ''}` : i.state === 'skipped' ? 'Skipped' : '';
     return `${here}<li class="rt-step ${i.state}${i.missed ? ' missed' : ''}"><span class="rt-time">${esc(fmtTime(s.time))}${s.end ? `<small>to ${esc(fmtTime(s.end))}</small>` : ''}</span>
-      <span class="rt-text"><b>${esc(s.text)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${doneTxt ? `<small class="rt-done">${doneTxt}</small>` : ''}${i.missed ? '<small class="rt-tag">Still to do</small>' : ''}${qaBlock(s.id)}</span>
+      <span class="rt-text"><b>${esc(s.text)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${doneTxt ? `<button type="button" class="rt-done linkish" data-rt="time|${s.id}">${doneTxt} · change</button>` : ''}${i.missed ? '<small class="rt-tag">Still to do</small>' : ''}${qaBlock(s.id)}</span>
       <span class="rt-btns">${i.state === 'open' ? `<button type="button" class="chip" data-rt="done|${s.id}">Done</button><button type="button" class="chip" data-rt="skip|${s.id}">Skip</button>` : `<button type="button" class="chip" data-rt="clear|${s.id}">Undo</button>`}${isHelper() ? `<button type="button" class="chip" data-rt="ask|${s.id}">Ask</button>` : ''}</span></li>`;
   }).join('') + (st.here >= st.items.length ? `<li class="rt-here" aria-label="Now"><span>Now ${esc(fmtTime(now))}</span></li>` : '');
   box.innerHTML = foldCard('routine', `Tonight's routine${v.name && v.name !== 'Routine' ? ` · ${v.name}` : ''}`, sum, `<ol class="rt-list">${rows}</ol>
@@ -1498,6 +1525,7 @@ export function renderRoutineCard() {
   box.onclick = (ev) => {
     const b = ev.target.closest('[data-rt]'); if (!b) return; const [act, id] = b.dataset.rt.split('|'); const step = v.steps.find((x) => x.id === id);
     if (act === 'tonight') openTonightSheet(); else if (act === 'edit') openRoutineEditor();
+    else if (act === 'time' && step) openTickTime(t, step);
     else if (act === 'ask' && step) openAskSheet({ kind: 'q', key: step.id, label: `About: ${step.text} (${fmtTime(step.time)})` });
     else if (step) tickStep(t, step, act);
   };
@@ -3066,6 +3094,7 @@ function eatAsEntries() {
   return out;
 }
 function openEntry(id) {
+  if (String(id).startsWith('rt:')) { if (id === `rt:${today()}`) openCardSheet('routine-card'); else toast('Change routine times on the night, from Tonight’s routine'); return; }
   const e = S.entries.get(id); if (!e || e.deleted) return;
   if (e.cat === 'eat') { if (e.kind === 'level') { S.fold.eat = true; openTile('ate'); } else openMealSheet(e); return; }
   if (e.cat === 'lunch') { openRateSheet(e.date); return; }
@@ -3205,7 +3234,7 @@ function entryCardHTML(e, nightByWake, grp) {
 
 function renderHistory() {
   S.uwDays = unwellDays(allE());
-  const all = sortEntries([...live(), ...eatAsEntries()]);
+  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries()]);
   const counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
   const fr = $('#filter-row');
   fr.innerHTML = `<button type="button" class="chip" data-filter="all" aria-pressed="${S.hist.cat === 'all'}">All <span class="n">${all.length}</span></button>`

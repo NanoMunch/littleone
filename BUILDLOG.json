@@ -1,5 +1,5 @@
 {
-  "version": "1.37.1",
+  "version": "1.38.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -200,6 +200,10 @@
     {
       "date": "2026-12-02",
       "notes": "1.37.1 Bedtime routine: after ticking a step, Change time sets when it was really done (or tap the done time on the step). Each night's routine shows in History as one line with every step's time or skipped. The extra Done button above the routine list in the sheet is gone."
+    },
+    {
+      "date": "2026-12-05",
+      "notes": "1.38.0 This week: Insights opens with a few headline cards for the last 7 days (average sleep against last week, bumpy or hard days and whether they followed a short or late night, each daily supplement or medicine given, school and care days, unwell days). Tap one to jump to the detail. On Sunday from 4pm a Your week line in Now opens it. Since the last visit: in Appointments, appointments in the next three days have a Summary button that opens the report with the period set from the last visit to the same person or clinic. The bottom bar no longer covers Save: it steps aside while you type and on the full log form, and stays steadier while scrolling. Short durations show as minutes (23 min, not 0 h 23 min)."
     }
   ]
 }

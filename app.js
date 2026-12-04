@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.37.1';
+export const APP_VERSION = '1.38.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -85,7 +85,7 @@ function todForTime(t) {
   if (h < 5) return 'Overnight'; if (h < 11) return 'Morning'; if (h < 13) return 'Midday';
   if (h < 17) return 'Afternoon'; if (h < 20) return 'Evening'; return 'Night';
 }
-export function fmtDur(mins) { const t = Math.round(mins); const h = Math.floor(t / 60); const m = t % 60; return m ? `${h} h ${m} min` : `${h} h`; }
+export function fmtDur(mins) { const t = Math.round(mins); const h = Math.floor(t / 60); const m = t % 60; return !h ? `${m} min` : m ? `${h} h ${m} min` : `${h} h`; }
 function evtTime(e, fallback) {
   const [y, mo, d] = String(e.date).split('-').map(Number);
   const m = /^(\d{1,2}):(\d{2})/.exec(e.time || '');
@@ -1180,6 +1180,15 @@ function openLogFor(cat) {
   const b = $(`#log-form .cat-btn[data-cat="${cat}"]`);
   if (b && b.getAttribute('aria-pressed') !== 'true') b.click();
 }
+// While typing, the bottom bar and Feedback button step aside, so they can't ride up with the keyboard
+// and sit over a Save button.
+function watchTyping() {
+  const r = document.documentElement; let t = 0; const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const isField = (el) => el && (el.matches('textarea, select, [contenteditable="true"]') || (el.matches('input') && !/^(button|checkbox|radio|submit|range|color|file)$/i.test(el.type)));
+  const set = () => { clearTimeout(t); t = setTimeout(() => { const kb = window.visualViewport ? window.visualViewport.height < window.innerHeight * 0.8 : false; r.classList.toggle('typing', kb || (touch && isField(document.activeElement))); }, 60); };
+  document.addEventListener('focusin', set); document.addEventListener('focusout', set);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', set);
+}
 // ---- One-tap logging. Tap a tile, tap what happened, and it's saved. A message offers Undo and Add detail.
 const QUICK_CATS = new Set(['sleep', 'behaviour', 'emotion', 'tantrum', 'win', 'social', 'development', 'selfcare', 'lesson', 'school', 'other']);
 const SIZED = new Set(['behaviour', 'emotion', 'tantrum']);
@@ -1381,6 +1390,9 @@ function nowRows() {
     let s2 = sub; if (id === 'lunch-card') { const w = lunchWhen(); if (S.wrapLunch && w && w.pack) s2 = 'Pack for tomorrow'; else if (S.wrapLunch) return; }
     rows.push({ id, em, title, sub: s2, btn: id === 'routine-card' && !/done|of/.test(sub) ? 'Start' : btn, act: `open|${id}` });
   });
+  // Sunday from 4pm: a one-line recap of the week, opening Insights
+  const n = new Date();
+  if (!isHelper() && n.getDay() === 0 && n.getHours() >= 16 && !dismissed('week')) { const c = weekSummary(); if (c.length) rows.push({ id: 'week', em: '📈', title: 'Your week', sub: c.slice(0, 2).map((x) => `${x.label} ${x.big}`).join(' · '), btn: 'See', act: 'week|' }); }
   return rows;
 }
 function openCardSheet(id) {
@@ -1397,10 +1409,11 @@ export function renderToday() {
   const now = $('#now'); const store = $('#card-store');
   NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (el.parentNode !== store) store.appendChild(el); });
   const rows = nowRows();
-  now.innerHTML = rows.length ? `<div class="card now-list">${rows.map((r) => `<div class="now-row${r.hi ? ' hi' : ''}"><span class="now-ic" aria-hidden="true">${r.em}</span><button type="button" class="now-txt" data-nact="open|${r.id}"><b>${esc(r.title)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button><button type="button" class="now-btn${r.act.startsWith('given') ? ' go' : ''}" data-nact="${esc(r.act)}">${esc(r.btn)}</button></div>`).join('')}</div>` : '';
+  now.innerHTML = rows.length ? `<div class="card now-list">${rows.map((r) => `<div class="now-row${r.hi ? ' hi' : ''}"><span class="now-ic" aria-hidden="true">${r.em}</span><button type="button" class="now-txt" data-nact="${r.id === 'week' ? 'week|' : `open|${r.id}`}"><b>${esc(r.title)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</button><button type="button" class="now-btn${r.act.startsWith('given') ? ' go' : ''}" data-nact="${esc(r.act)}">${esc(r.btn)}</button></div>`).join('')}</div>` : '';
   now.onclick = async (ev) => {
     const b = ev.target.closest('[data-nact]'); if (!b) return; const [k, x, y] = b.dataset.nact.split('|');
     if (k === 'open') openCardSheet(x);
+    else if (k === 'week') { dismiss('week'); switchTab('insights'); }
     else if (k === 'given') { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); } }); }
   };
   $('#now-sec').hidden = !rows.length;
@@ -1659,6 +1672,7 @@ export function renderApptCard() {
   const body = `${fu.map((o) => `<div class="appt-follow"><b>How did ${esc(o.appt.who)}${o.appt.what ? ` (${esc(o.appt.what)})` : ''} go?</b><small>${esc(dayName(o.date))}</small><div class="chips"><button type="button" class="chip" data-ap="follow|${o.appt.id}|${o.date}">Add outcome</button><button type="button" class="chip" data-ap="skipf|${o.appt.id}|${o.date}">Didn't happen</button></div></div>`).join('')}
     ${rem.map((o) => `<p class="outlook-tip"><b>${esc(dayName(o.date))}:</b> ${esc(o.appt.who)}${o.time ? ` at ${esc(fmtTime(o.time))}` : ''}${o.appt.place ? `, ${esc(o.appt.place)}` : ''}</p>`).join('')}
     ${ups.length ? `<div class="act-list">${ups.slice(0, 6).map(apptLine).join('')}</div>` : '<p class="hint">Nothing coming up.</p>'}
+    ${ups.filter((o) => o.date <= addDays(t, 3)).slice(0, 2).map((o) => `<button type="button" class="btn ghost block since-btn" data-ap="since|${o.appt.id}|${o.date}">Summary for ${esc(o.appt.who)}: since the last visit</button>`).join('')}
     <div class="rt-foot"><button type="button" class="chip" data-ap="add||">Add an appointment</button> <button type="button" class="chip" data-ap="all||">All and past</button></div>`;
   box.innerHTML = foldCard('appt', 'Appointments', sum, body, fu.length > 0 || rem.length > 0, 'rt-card', fu.length ? { label: 'Add outcome', attr: `data-ap="follow|${fu[0].appt.id}|${fu[0].date}"` } : null);
   setAttn('appt', fu.length > 0 || rem.some((o) => o.date === t));
@@ -1666,7 +1680,23 @@ export function renderApptCard() {
     const b = ev.target.closest('[data-ap]'); if (!b) return; const [act, id, d] = b.dataset.ap.split('|'); const a = home().appts[id];
     if (act === 'add') openApptSheet('', {}); else if (act === 'all') openApptList(); else if (act === 'open' && a) openApptSheet(id, { date: d });
     else if (act === 'follow' && a) openFollowUp(a, d); else if (act === 'skipf' && a) markApptDone(a, d, true);
+    else if (act === 'since' && a) openSinceVisit(a, d);
   };
+}
+// "Since the last visit": the report, with the period set from the last visit to the same person or clinic.
+function lastVisit(a, before) {
+  const who = String(a.who || '').trim().toLowerCase(); const t = today(); let best = '';
+  Object.values(home().appts).filter((x) => !x.removed && String(x.who || '').trim().toLowerCase() === who)
+    .forEach((x) => occurrences(x, x.date, t).forEach((o) => { if (o.date < before && o.date > best && !(x.done && x.done[o.date] && x.done[o.date].skip)) best = o.date; }));
+  return best;
+}
+function openSinceVisit(a, date) {
+  const last = lastVisit(a, date); const t = today();
+  const first = live().map((e) => e.date).sort()[0] || t;
+  let from = last ? addDays(last, 1) : addDays(t, -89); if (from < first) from = first; if (from > t) from = t;
+  S.exp = { ...defaultExport(), range: 'custom', from, to: t,
+    note: last ? `For ${a.who} on ${fmtDayShort(date)}: everything since the last visit on ${fmtDayShort(last)}.` : `For ${a.who} on ${fmtDayShort(date)}. No earlier visit is recorded, so this covers ${from === first ? 'everything since you started logging' : 'the last 90 days'}.` };
+  closeSheet(); switchTab('export');
 }
 async function markApptDone(a, d, skip) { const h = home(); const x = h.appts[a.id]; x.done = { ...x.done, [d]: { at: Date.now(), skip: !!skip } }; x.updatedAt = Date.now(); await saveHome(h); }
 function openApptList() {
@@ -2288,7 +2318,7 @@ export function switchTab(tab) {
   if (isHelper() && tab !== 'today' && tab !== 'log' && tab !== 'history') tab = 'today';
   if (tab !== 'time') clearInterval(careTick);
   if (tab === 'history' && S.tab !== 'history') S.hist.days = S.track.histAll ? 100000 : 1;
-  S.tab = tab;
+  S.tab = tab; document.documentElement.dataset.view = tab;
   if (tab === 'log') refreshFormClock();
   $$('.tabbar [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
@@ -3676,6 +3706,49 @@ function labCardHTML(all) {
     }).join('')}</div>`;
 }
 
+// ---- "This week": a few headline cards at the top of Insights (and on Sunday evenings, a line in Now).
+function weekSummary(end = today()) {
+  const from = addDays(end, -6); const pf = addDays(end, -13); const pe = addDays(end, -7); const cards = [];
+  const firstLog = allEntries().reduce((m, e) => (e && !e.deleted && e.date && e.date < m ? e.date : m), end);
+  const inWk = (d) => d >= from && d <= end;
+  const nights = sleepNights(live()); const wk = nights.filter((n) => inWk(n.wakeDate)); const pw = nights.filter((n) => n.wakeDate >= pf && n.wakeDate <= pe);
+  const avg = (xs) => xs.reduce((s, n) => s + n.mins, 0) / xs.length;
+  if (wk.length >= 3) {
+    const v = avg(wk); let ctx = `${wk.length} nights logged`;
+    if (pw.length >= 3) { const d = Math.round(v - avg(pw)); ctx = Math.abs(d) < 15 ? 'Steady on last week' : d > 0 ? `Up ${fmtDur(d)} on last week` : `Down ${fmtDur(-d)} on last week`; }
+    cards.push({ k: 'sleep', em: '🌙', big: fmtDur(Math.round(v)), label: 'Average sleep', ctx });
+  }
+  const rat = dayRatings(dayfeelEntries()); const rated = []; for (let i = 0; i < 7; i++) { const d = addDays(end, -i); if (rat.has(d)) rated.push([d, rat.get(d)]); }
+  if (rated.length >= 3) {
+    const hard = rated.filter(([, r]) => r >= 3); const avgW = wk.length ? avg(wk) : 0; const bedAvg = wk.length ? hmMin(clockAvg(wk.map((n) => n.bed), true)) : 0;
+    const rough = hard.filter(([d]) => { const n = nights.find((x) => x.wakeDate === d); if (!n || !avgW) return false; let b = hmMin(n.bed); if (b < 720) b += 1440; let ba = bedAvg; if (ba < 720) ba += 1440; return n.mins <= avgW - 30 || b >= ba + 30; });
+    const ctx = !hard.length ? `${rated.length} days rated` : rough.length === hard.length && hard.length > 1 ? `${hard.length === 2 ? 'Both' : 'All'} after a short or late night` : rough.length ? `${rough.length} after a short or late night` : `${rated.length - hard.length} easy or fine days`;
+    cards.push({ k: 'days', em: '😌', big: hard.length ? `${hard.length}` : 'None', label: hard.length === 1 ? 'Bumpy or hard day' : hard.length ? 'Bumpy or hard days' : 'Bumpy or hard days', ctx });
+  }
+  if (!isHelper()) {
+    const doses = medDoses();
+    Object.entries(medPlans()).filter(([, p]) => p.times && p.times.length && !p.removed).map(([id, p]) => {
+      let sched = 0; let given = 0;
+      for (let i = 0; i < 7; i++) { const d = addDays(end, -i); if (d < firstLog || !activeOn(p, d)) continue; p.times.forEach((t) => { if (d === end && hmMin(t) > nowMin()) return; sched++; const x = doses.find((y) => y.planId === id && y.date === d && y.slot === t); if (x && ['taken', 'late', 'backup'].includes(x.status)) given++; }); }
+      return { p, sched, given };
+    }).filter((x) => x.sched >= 3).sort((p, q) => p.given / p.sched - q.given / q.sched).slice(0, 2)
+      .forEach(({ p, sched, given }) => cards.push({ k: 'meds', em: '💊', big: `${given} of ${sched}`, label: p.name, ctx: given === sched ? 'Every dose given' : `${sched - given} not given or not ticked` }));
+  }
+  const sc = schoolCfg();
+  if (sc.on) {
+    let n = 0; let away = 0; const why = new Map();
+    for (let i = 0; i < 7; i++) { const d = addDays(end, -i); if (d < firstLog) continue; attendDay(sc, d, attEntry).forEach((r) => { if (d === end && r.place.end && hmMin(r.place.end) > nowMin() && !r.absent) return; if (r.absent) { away++; why.set(r.reason, (why.get(r.reason) || 0) + 1); } else { const full = r.place.start && r.place.end ? hmMin(r.place.end) - hmMin(r.place.start) : 0; n += full && r.mins < full * 0.6 ? 0.5 : 1; } }); }
+    if (n || away) cards.push({ k: 'school', em: '🏫', big: `${n % 1 ? n.toFixed(1) : n} day${n === 1 ? '' : 's'}`, label: sc.places.length === 1 ? sc.places[0].name : 'School and care', ctx: away ? `${away} away (${Array.from(why.keys()).map((k) => (ABSENCE[k] || 'other').toLowerCase()).join(', ')})` : 'No days away' });
+  }
+  const sick = Array.from(unwellDays(allE()).keys()).filter(inWk).length;
+  if (sick) cards.push({ k: 'unwell', em: '🤒', big: `${sick}`, label: sick === 1 ? 'Unwell day' : 'Unwell days', ctx: 'See Sick days below' });
+  return cards.slice(0, 6);
+}
+function weekCardsHTML() {
+  const c = weekSummary(); if (!c.length) return '';
+  return `<div class="card week-card mt14"><h3 class="card-title">This week</h3><div class="wk-grid">${c.map((x) => `<button type="button" class="wk" data-wk="${x.k}"><span class="wk-em" aria-hidden="true">${x.em}</span><b>${esc(x.big)}</b><span class="wk-l">${esc(x.label)}</span><small>${esc(x.ctx)}</small></button>`).join('')}</div><p class="hint">The last 7 days. Tap one for the detail.</p></div>`;
+}
+const WK_TARGET = { sleep: '.sleep-card, [data-ins="sleep"]', days: '[data-ins="days"]', meds: '[data-ins="meds"]', school: '[data-ins="school"]', unwell: '[data-ins="unwell"]' };
 function renderInsights() {
   const ranges = [['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']];
   const rr = $('#insight-range');
@@ -3684,8 +3757,9 @@ function renderInsights() {
   const all = live();
   const list = S.insightRange === 'all' ? all : rangeFilter(all, addDays(today(), -(+S.insightRange - 1)), today());
   const box = $('#insights');
-  const labs = suppCheckCardHTML(list) + sleepCardHTML(all) + activityInsightHTML() + screenInsightHTML() + momentsInsightHTML() + tallyInsightHTML() + routineInsightHTML() + medsInsightHTML() + unwellInsightHTML() + attendInsightHTML() + dayFeelCardHTML(all) + growthCardHTML(all) + labCardHTML(all);
+  const labs = suppCheckCardHTML(list) + `<div data-ins="sleep">${sleepCardHTML(all)}</div>` + activityInsightHTML() + screenInsightHTML() + momentsInsightHTML() + tallyInsightHTML() + routineInsightHTML() + `<div data-ins="meds">${medsInsightHTML()}</div><div data-ins="unwell">${unwellInsightHTML()}</div><div data-ins="school">${attendInsightHTML()}</div><div data-ins="days">${dayFeelCardHTML(all)}</div>` + growthCardHTML(all) + labCardHTML(all);
   box.onclick = (ev) => {
+    const wkb = ev.target.closest('[data-wk]'); if (wkb) { const tgt = box.querySelector(WK_TARGET[wkb.dataset.wk] || '_'); if (tgt) tgt.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     const cd = ev.target.closest('[data-check-day]'); if (cd) { openDayCheck(cd.dataset.checkDay); return; }
     const sh = ev.target.closest('[data-night]');
     if (sh) {
@@ -3699,7 +3773,7 @@ function renderInsights() {
     $$(`.lab-pt[data-series="${hit.dataset.series}"]`, box).forEach((c) => c.classList.toggle('sel', c.dataset.i === hit.dataset.i));
   };
   if (!list.length) {
-    box.innerHTML = `<div class="card mt14"><div class="empty"><div class="big" aria-hidden="true">✨</div><p>${all.length ? 'No entries in this period.' : 'Log a few entries and patterns will appear here.'}</p></div></div>${labs}`;
+    box.innerHTML = `${weekCardsHTML()}<div class="card mt14"><div class="empty"><div class="big" aria-hidden="true">✨</div><p>${all.length ? 'No entries in this period.' : 'Log a few entries and patterns will appear here.'}</p></div></div>${labs}`;
     return;
   }
   const st = computeStats(list);
@@ -3707,7 +3781,7 @@ function renderInsights() {
   const catRows = Object.entries(st.byCat).sort((a, b) => b[1] - a[1]).map(([k, n]) => [`${(CAT[k] || CAT.other).em} ${(CAT[k] || CAT.other).label}`, n]);
   const todRows = TODS.filter((t) => st.byTod[t.k]).map((t) => [t.k, st.byTod[t.k]]);
   const srcRows = SOURCES.filter((s) => st.bySrc[s.k]).map((s) => [s.label, st.bySrc[s.k]]);
-  box.innerHTML = `
+  box.innerHTML = `${weekCardsHTML()}
     <div class="card mt14">
       <h3 class="card-title">Overview</h3>
       <div class="stat-row">
@@ -3757,7 +3831,7 @@ function renderExport() {
   const check = (group, k, label, em, n, on) => `<label class="check"><input type="checkbox" data-group="${group}" value="${k}" ${on ? 'checked' : ''}>${em ? `<span class="em" aria-hidden="true">${em}</span>` : ''}<span>${label}</span><span class="n">${n || 0}</span></label>`;
   const toggle = (k, label, sub) => `<label class="toggle"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="switch"><input type="checkbox" data-opt="${k}" ${x[k] ? 'checked' : ''}><span></span></span></label>`;
   const el = $('#export-form');
-  el.innerHTML = `
+  el.innerHTML = `${x.note ? `<div class="since-note"><b>Since the last visit</b><span>${esc(x.note)}</span><small>Change anything below, then make the PDF or summary.</small></div>` : ''}
     <div class="group">
       <div class="group-head"><span class="label">Period</span></div>
       <div class="chips">${ranges.map(([k, l]) => `<button type="button" class="chip solid" data-range="${k}" aria-pressed="${x.range === k}">${l}</button>`).join('')}</div>
@@ -3800,7 +3874,7 @@ function renderExport() {
 
   el.onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
-    if (b.dataset.range) { x.range = b.dataset.range; S.lastPdf = null; renderExport(); }
+    if (b.dataset.range) { x.range = b.dataset.range; x.note = ''; S.lastPdf = null; renderExport(); }
     else if (b.dataset.order) { x.order = b.dataset.order; S.lastPdf = null; renderExport(); }
     else if (b.dataset.all) { const g = b.dataset.all; x[g] = new Set(g === 'cats' ? CATS.map((c) => c.k) : SOURCES.map((s) => s.k)); S.lastPdf = null; renderExport(); }
     else if (b.dataset.none) { x[b.dataset.none] = new Set(); S.lastPdf = null; renderExport(); }
@@ -5412,6 +5486,7 @@ async function init() {
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && $('#sheet-wrap').classList.contains('open')) closeSheet(); });
   $$('.tabbar [data-tab]').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+  watchTyping();
   const ex = $('#open-export'); if (ex) ex.onclick = () => switchTab('export');
   $('#open-settings').onclick = openSettings;
   $('#fb-fab').onclick = openFeedback;

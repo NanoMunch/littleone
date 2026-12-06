@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.38.0';
+export const APP_VERSION = '1.39.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -130,7 +130,9 @@ export function wokeText(n) {
   if (!n.wakings) return '';
   return `woke ${n.wakings === 1 ? 'once' : n.wakings === 2 ? 'twice' : n.wakings + ' times'}${n.awake ? ` (about ${Math.round(n.awake)} min awake)` : ''}`;
 }
-export function sleepGuide() { const k = S.profile.sleepGuide || '3-5'; return k === 'off' ? null : SLEEP_GUIDES[k] || SLEEP_GUIDES['3-5']; }
+// Without a choice in Settings, the guideline follows the child's age (5 and over: 9–11 hours a night).
+function autoGuideKey() { const b = String(S.profile.childBirth || ''); if (!/^\d{4}-\d{2}/.test(b)) return '3-5'; const [y, m] = b.split('-').map(Number); const n = new Date(); return (n.getFullYear() - y) * 12 + (n.getMonth() + 1 - m) >= 60 ? '5-13' : '3-5'; }
+export function sleepGuide() { const k = S.profile.sleepGuide || autoGuideKey(); return k === 'off' ? null : SLEEP_GUIDES[k] || SLEEP_GUIDES['3-5']; }
 
 // ---------------------------------------------------------------- blood tests
 // Each blood test entry holds a list of results: { name, value, unit, low, high }.
@@ -487,7 +489,7 @@ export function renderActivityCard() {
   box.innerHTML = foldCard('activity', 'Outdoors and active play', sum, `${targets}
     ${nudge ? `<p class="outlook-tip"><b>Might help:</b> ${esc(nudge)}</p>` : ''}
     ${quick('outdoors')}${quick('play')}${rows ? `<div class="act-list">${rows}</div>` : ''}
-    <p class="hint">${tg ? `Based on the Australian 24-hour movement guidelines for ${esc(tg.label)}. ` : ''}Shared with everyone using this log. Time it from the timer card above. <button type="button" class="chip" data-actother="outdoors" data-actday="1">Add for another day</button></p>`, false, 'act-card', { label: '+30 outdoors', attr: 'data-actq="outdoors:30"' });
+    <p class="hint">${tg ? `Based on the Australian 24-hour movement guidelines for ${esc(tg.label)}. ` : ''}Shared with everyone using this log. <button type="button" class="chip" data-actother="outdoors" data-actday="1">Add for another day</button></p>`, false, 'act-card', { label: '+30 outdoors', attr: 'data-actq="outdoors:30"' });
   applySizes(box);
   box.onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
@@ -509,7 +511,7 @@ export function renderTallyCard() {
   const st = tallyStats(tallyEntries(), today());
   const sum = st.whine.today || st.notlove.today ? [st.whine.today ? `${st.whine.today} whining` : '', st.notlove.today ? `${st.notlove.today} tough words` : ''].filter(Boolean).join(' · ') : 'Tap to count';
   box.innerHTML = foldCard('tally', 'Quick taps', sum, `<div class="act-row tally-row">${Object.entries(TALLY).map(([k, v]) => `<button type="button" class="chip tally-btn" data-tally="${k}"><span aria-hidden="true">${v.em}</span> ${esc(v.label)} <b>${st[k].today || ''}</b></button>`).join('')}</div>
-    <p class="hint">One tap each time it happens. Only counts, with a gentle pattern in Insights. Shared with everyone using this log.</p>`, true, 'act-card');
+    <p class="hint">One tap each time it happens. Shared with everyone using this log.</p>`, true, 'act-card');
   box.onclick = async (ev) => {
     const b = ev.target.closest('[data-tally]'); if (!b) return; const k = b.dataset.tally; const now = Date.now();
     const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'tally', kind: k, title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date: today(), time: nowHHMM(), tod: todOf(nowHHMM()) };
@@ -549,7 +551,7 @@ export function renderWithCard() {
   const totalMins = list.reduce((a, e) => a + withMins(e), 0);
   const sum = list.length ? `${list.length} logged${totalMins ? ` · ${minText(totalMins)}` : ''}` : 'Who they were with';
   const rows = list.map((e) => { const r = withRowText(e); return `<button type="button" class="time-row" data-withedit="${esc(e.id)}"><span><b>${esc(r.title)}</b><small>${esc(r.sub)}</small></span></button>`; }).join('');
-  box.innerHTML = foldCard('with', 'Time with people', sum, `${rows || '<p class="hint">Who looked after them, played, or had one-on-one time. A stay at someone\'s place can have a start and end.</p>'}
+  box.innerHTML = foldCard('with', 'Time with people', sum, `${rows || '<p class="hint">Who they were with, and for how long.</p>'}
     <div class="chips mt10">${Object.entries(WITH_KINDS).map(([k, l]) => `<button type="button" class="chip" data-withadd="${k}">${esc(l)}</button>`).join('')}</div>`, list.length > 0, 'act-card', { label: 'Add', attr: 'data-withadd="one"' });
   box.onclick = (ev) => {
     const a = ev.target.closest('[data-withadd]'); const ed = ev.target.closest('[data-withedit]');
@@ -597,7 +599,7 @@ export function renderEatCard() {
   box.innerHTML = foldCard('eat', 'How they ate', sum, `${on ? '<div class="eat-add"><button type="button" class="btn ghost" data-eatadd="meal">+ Meal</button><button type="button" class="btn ghost" data-eatadd="snack">+ Snack</button></div>' : ''}
     ${ms.length ? `<h4 class="eat-sub">So far</h4>${ms.map((m) => `<button type="button" class="time-row" data-eatedit="${esc(m.id)}"><span><b>${m.kind === 'snack' ? 'Snack' : 'Meal'}${m.title ? `: ${esc(m.title)}` : ''}</b><small>${esc([m.time ? fmtTime(m.time) : '', PORTIONS[m.portion], m.note].filter(Boolean).join(' · '))}</small></span></button>`).join('')}${on ? foodSummaryHTML(ms) : ''}` : ''}
     <h4 class="eat-sub">Overall today</h4><div class="chips" role="group" aria-label="How they ate today">${Object.entries(EAT_LEVELS).map(([k, l]) => `<button type="button" class="chip${!lvl && auto === k ? ' auto' : ''}" data-eatlvl="${k}" aria-pressed="${lvl === k}">${esc(l)}${!lvl && auto === k ? ' (from meals)' : ''}</button>`).join('')}</div>
-    <p class="hint"><button type="button" class="linkish" data-eatnote="1">Write a longer eating note</button> · Only what you log is used. Not logging never reads as not eating.</p>`, false, 'act-card');
+    <p class="hint"><button type="button" class="linkish" data-eatnote="1">Write a longer eating note</button></p>`, false, 'act-card');
   box.onclick = async (ev) => {
     if (ev.target.closest('[data-eatnote]')) { openLogFor('eating'); return; }
     const l = ev.target.closest('[data-eatlvl]'); const a = ev.target.closest('[data-eatadd]'); const ed = ev.target.closest('[data-eatedit]');
@@ -727,6 +729,7 @@ function openSchoolSettings() {
   const save = async () => { await saveSchool(sc); sc = schoolCfg(); renderLunchCard(); renderCareLine(); renderToday(); };
   const draw = () => {
     $('#sheet-body').innerHTML = `<label class="check"><input type="checkbox" id="sc-on"${sc.on ? ' checked' : ''}> Use school, care and lunch box</label>
+      <label class="check"><input type="checkbox" id="sc-cl"${sc.carersLunch ? ' checked' : ''}> Carers can see lunch box lists (in Days ahead)</label>
       <h4 class="feel-sub">Places</h4>${sc.places.map((p) => `<button type="button" class="set-row" data-pled="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([PLACE_TYPES[p.type], p.days.map((d) => DAYN[d]).join(' '), p.start && p.end ? `${fmtTime(p.start)}–${fmtTime(p.end)}` : '', p.pack && p.breaks.length ? `${p.breaks.length} lunch box break${p.breaks.length === 1 ? '' : 's'}` : 'no lunch box'].filter(Boolean).join(' · '))}</small></span><span aria-hidden="true">›</span></button>`).join('') || '<p class="hint">Add the school, daycare or kinder they go to.</p>'}
       ${sc.places.length < 6 ? '<button type="button" class="btn dark block mt10" data-act="pl-add">Add a place</button>' : ''}
       <h4 class="feel-sub">Days off and holidays</h4>${sc.off.filter((o) => o.to >= today()).map((o) => `<div class="kv"><span>${esc(o.label || 'Day off')} <small>${esc(fmtDayLong(o.from))}${o.to !== o.from ? ` to ${esc(fmtDayLong(o.to))}` : ''}${o.place ? ` · ${esc((sc.places.find((p) => p.id === o.place) || {}).name || '')}` : ' · all places'}</small></span><button type="button" class="chip" data-offdel="${esc(o.from)}|${esc(o.place)}">Remove</button></div>`).join('') || '<p class="hint">None coming up.</p>'}
@@ -736,7 +739,7 @@ function openSchoolSettings() {
   };
   openSheet('School, care and lunch box', ''); draw();
   const b = $('#sheet-body');
-  b.onchange = async (ev) => { if (ev.target.id === 'sc-on') { sc.on = ev.target.checked; await save(); } };
+  b.onchange = async (ev) => { if (ev.target.id === 'sc-on') { sc.on = ev.target.checked; await save(); } else if (ev.target.id === 'sc-cl') { sc.carersLunch = ev.target.checked; await save(); toast(sc.carersLunch ? 'Carers will see lunch box lists' : 'Lunch box lists are just for you'); } };
   b.onclick = async (ev) => {
     const x = ev.target.closest('button'); if (!x) return; const ds = x.dataset;
     if (ds.pled) openPlaceSheet(ds.pled);
@@ -1039,7 +1042,7 @@ function openUnwellSheet() {
     <div class="actions"><button type="button" class="btn primary" data-act="uw-save">Save</button><button type="button" class="btn ghost" data-act="uw-temp">Add a temperature</button></div>
     <button type="button" class="btn ghost block mt10" data-act="uw-note">Write a full health note</button>
     ${m ? '<button type="button" class="btn ghost block mt10" data-act="uw-clear">Not unwell today after all</button>' : ''}
-    <p class="hint">This marks the day as unwell in History and Insights. Little One records what you note; it doesn't diagnose.</p>`, { onMount: (b) => {
+    <p class="hint">Shows in History and Insights. Little One records; it doesn't diagnose.</p>`, { onMount: (b) => {
     b.onclick = async (ev) => {
       const c = ev.target.closest('[data-rs]'); if (c) { const k = c.dataset.rs; if (sel.has(k)) sel.delete(k); else sel.add(k); c.setAttribute('aria-pressed', String(sel.has(k))); return; }
       const a = ev.target.closest('[data-act]'); if (!a) return;
@@ -1212,7 +1215,7 @@ function openQuick(cat) {
   const opts = quickOptions(cat); let when = 0;
   const title = cat === 'sleep' ? 'Sleep' : CAT[cat].label;
   const draw = () => `${cat === 'sleep' ? '' : `<input class="input" id="q-what" maxlength="160" autocomplete="off" placeholder="${esc(CAT[cat].ph)} (optional)">`}
-    <div class="q-opts">${opts.map((o, i) => `<button type="button" class="q-opt${i === 0 ? ' first' : ''}" data-q="${i}"><span class="q-em" aria-hidden="true">${o.em}</span><span><b>${esc(o.label)}</b><small>Tap to save</small></span></button>`).join('')}</div>
+    <div class="q-opts">${opts.map((o, i) => `<button type="button" class="q-opt${i === 0 ? ' first' : ''}" data-q="${i}"><span class="q-em" aria-hidden="true">${o.em}</span><span><b>${esc(o.label)}</b>${i === 0 ? '<small>Tap to save</small>' : ''}</span></button>`).join('')}</div>
     <div class="q-when" role="group" aria-label="When">${[[0, 'Now'], [10, '10 min ago'], [30, '30 min ago'], ['pick', 'Pick…']].map(([v, l]) => `<button type="button" class="chip" data-qw="${v}" aria-pressed="${when === v || (v === 'pick' && typeof when === 'string')}">${l}</button>`).join('')}</div>
     <input class="input" type="time" id="q-time"${typeof when === 'string' ? '' : ' hidden'} value="${typeof when === 'string' ? when : nowHHMM()}">
     <p class="q-more"><button type="button" class="linkish" data-qfull="1">${cat === 'sleep' ? 'Nap or something else' : 'More detail'}</button></p>`;
@@ -1465,17 +1468,48 @@ async function tickStep(date, step, mode, at) {
   renderRoutineCard(); renderToday(); if (S.tab === 'insights') renderInsights(); if (S.tab === 'history') renderHistory();
   if (mode === 'done' && !at) toast(`${step.text} done ${fmtTime(hm)}`, { label: 'Change time', fn: () => openTickTime(date, step) });
 }
-function openTickTime(date, step) {
-  const tk = ticksFor(date)[step.id]; const cur = tk ? hmFromMs(tk.at) : nowHHMM();
+function openTickTime(date, step, force, after) {
+  const tk = ticksFor(date)[step.id]; const cur = tk ? hmFromMs(tk.at) : (step.time || nowHHMM());
   openSheet(`${step.text}: done at`, `<div class="field"><label class="label" for="tk-time">Time it was done</label><input class="input" type="time" id="tk-time" value="${cur}"></div>
     <button type="button" class="btn primary block" data-act="tk-save">Save time</button>`, { onMount: (b) => {
     b.onclick = async (ev) => {
       if (!ev.target.closest('[data-act="tk-save"]')) return; const v = $('#tk-time', b).value; if (!v) return;
       const [y, mo, d] = date.split('-').map(Number); let ms = new Date(y, mo - 1, d, +v.slice(0, 2), +v.slice(3)).getTime();
       if (hmMin(v) < 5 * 60 && hmMin(step.time) >= 12 * 60) ms += 86400000; // just after midnight belongs to the same night
-      closeSheet(); await tickStep(date, step, tk && tk.skip ? 'skip' : 'done', ms); toast(`${step.text}: ${fmtTime(v)}`);
+      closeSheet(); await tickStep(date, step, force || (tk && tk.skip ? 'skip' : 'done'), ms); toast(`${step.text}: ${fmtTime(v)}`);
+      if (after) after();
     };
   } });
+}
+// An earlier night's routine from History: each step's time, and a way to fix it.
+function openRoutineNight(date) {
+  const r = isHelper() ? (planData() && planData().routine) : home().routine; if (!r) return;
+  const steps = {}; Object.values(r.variants || {}).forEach((v) => (v.steps || []).forEach((s) => { steps[s.id] = s; }));
+  const v = variantFor(r, date); const list = (v && v.steps ? v.steps : []).filter((s) => steps[s.id]);
+  Object.keys(ticksFor(date)).forEach((id) => { if (steps[id] && !list.some((s) => s.id === id)) list.push(steps[id]); });
+  const draw = () => { const tk = ticksFor(date); return list.length ? list.map((s) => { const k = tk[s.id]; return `<div class="rn-row"><span><b>${esc(s.text)}</b><small>${k ? (k.skip ? 'Skipped' : `Done ${esc(fmtTime(hmFromMs(k.at)))}`) : 'Not ticked'}</small></span><button type="button" class="chip" data-rn="${s.id}">${k && !k.skip ? 'Change time' : 'Done at…'}</button></div>`; }).join('') : '<p class="hint">No steps for this night.</p>'; };
+  openSheet(`Routine · ${fmtDayLong(date)}`, `<div id="rn-list">${draw()}</div>`, { onMount: (b) => {
+    b.onclick = (ev) => { const x = ev.target.closest('[data-rn]'); if (!x || !steps[x.dataset.rn]) return; openTickTime(date, steps[x.dataset.rn], 'done', () => { if (S.tab === 'history') renderHistory(); }); };
+  } });
+}
+// History shows each unwell day as one line: what was going on, temperatures and as-needed doses, even when
+// nothing else was logged that day. Tapping it opens that sick day.
+function sickAsEntries() {
+  if (isHelper()) return [];
+  const E = allE(); const ud = unwellDays(E); const plans = medPlans();
+  const ts = tempReadings(E).filter((r) => { const e = S.entries.get(r.id); return e && e.cat === 'temp'; });
+  const prn = medDoses().filter((d) => plans[d.planId] && isPrn(plans[d.planId]) && d.status !== 'missed');
+  const days = new Set([...ud.keys(), ...ts.map((r) => r.date), ...prn.map((d) => d.date)]);
+  return Array.from(days).map((date) => {
+    const rs = Array.from(ud.get(date) || []).map(reasonLabel);
+    const tq = ts.filter((r) => r.date === date); const dz = prn.filter((d) => d.date === date).sort((p, q) => String(p.takenAt || p.slot).localeCompare(String(q.takenAt || q.slot)));
+    const first = [...tq.map((r) => r.time), ...dz.map((d) => d.takenAt || d.slot)].filter(Boolean).sort()[0] || '';
+    const hi = tq.length ? Math.max(...tq.map((r) => r.value)) : null;
+    const title = ud.has(date) ? `Unwell${rs.length ? `: ${rs.join(', ')}` : ''}` : hi != null ? 'Temperature checked' : 'As-needed medicine';
+    const per = new Map(); dz.forEach((d) => { const n = plans[d.planId].name; per.set(n, (per.get(n) || 0) + 1); });
+    const notes = [tq.length === 1 ? `${tq[0].value.toFixed(1)}° at ${fmtTime(tq[0].time)}` : tq.length ? `Up to ${hi.toFixed(1)}° (${tq.length} readings)` : '', Array.from(per.entries()).map(([n, c]) => `${n}${c > 1 ? ` ×${c}` : ''}`).join(', ')].filter(Boolean).join(' · ');
+    return { id: `sk:${date}`, cat: 'health', date, time: first, tod: first ? todOf(first) : 'Morning', title, notes, sev: 0, src: 'parent', srcName: S.myName || '', by: '', createdAt: atMs(date, first || '07:00'), updatedAt: 0, _sk: 1 };
+  });
 }
 // History shows each night's routine as one line: each step with the time it was done, or skipped.
 function routineAsEntries() {
@@ -1612,6 +1646,12 @@ function medsOnDay(d) {
   const list = isHelper() ? ((planData() && planData().meds) || []) : Object.values(cleanPlans(S.profile.meds));
   return list.filter((p) => p && !isPrn(p) && slotsFor(p, d).length).map((p) => `${p.name}${p.dose ? ` ${p.dose}` : ''} at ${slotsFor(p, d).map(fmtTime).join(', ')}`);
 }
+// The lunch box lists for a day, for Days ahead: [{ name, items: [{ name, where }], note }].
+function lunchPlanFor(d) {
+  if (isHelper()) { const pd = planData(); const l = pd && pd.lunch && Array.isArray(pd.lunch[d]) ? pd.lunch[d] : []; return l.filter((x) => x && Array.isArray(x.items)).map((x) => ({ name: String(x.name || 'Lunch box'), items: x.items.filter((i) => i && i.name).map((i) => ({ name: String(i.name), where: String(i.where || '') })), note: String(x.note || '') })); }
+  const sc = schoolCfg(); if (!sc.on) return [];
+  return breaksOn(sc, d).map((b) => { const e = lunchEntry(d, b.id); const items = e ? cleanLunchItems(e.items).map((i) => ({ name: i.name, where: i.where })) : []; return items.length ? { name: b.name, items, note: e && e.note ? String(e.note).slice(0, 120) : '' } : null; }).filter(Boolean);
+}
 export function renderPlanCard() {
   const box = $('#plan-card'); if (!box) return;
   if (cardHidden('plan')) { box.innerHTML = ''; return; }
@@ -1625,6 +1665,7 @@ export function renderPlanCard() {
     const d = addDays(t, i); const x = days[d] && !days[d].removed ? days[d] : null; const ap = appts.filter((a) => a.date === d); const md = medsOnDay(d);
     const lines = [...ap.map((a) => `<div class="pl-line">📅 <b>${esc([a.who, a.what].filter(Boolean).join(': '))}</b>${a.time ? ` ${esc(fmtTime(a.time))}` : ''}${a.place ? ` · ${esc(a.place)}` : ''}</div>`),
       ...md.map((m) => `<div class="pl-line">💊 ${esc(m)}</div>`),
+      ...lunchPlanFor(d).map((l) => `<div class="pl-line">🎒 <b>${esc(l.name)}:</b> ${esc(l.items.map((i) => (i.where ? `${i.name} (${i.where})` : i.name)).join(', '))}${l.note ? ` · ${esc(l.note)}` : ''}</div>`),
       x && x.food ? `<div class="pl-line">🍽️ ${esc(x.food)}</div>` : '', x && x.where ? `<div class="pl-line">📍 ${esc(x.where)}</div>` : '', x && x.note ? `<div class="pl-line">📝 ${esc(x.note)}</div>` : ''].filter(Boolean);
     if (lines.length) any = true;
     rows.push(`<div class="pl-day"><div class="pl-head"><b>${esc(dayName(d))}</b>${isHelper() ? `<button type="button" class="link-btn" data-pl="ask|${d}">Ask</button>` : `<button type="button" class="link-btn" data-pl="edit|${d}">${x ? 'Edit' : 'Add'}${x && x.carers ? ' · carers see' : ''}</button>`}</div>${lines.join('') || '<div class="pl-line pl-none">Nothing planned</div>'}${isHelper() ? qaBlock(`day:${d}`) : ''}</div>`);
@@ -1790,7 +1831,9 @@ function buildCarerPayload(helperId) {
   const y = addDays(t, -1); const ticks = [];
   S.entries.forEach((e) => { if (e && e.cat === 'tick' && !e.deleted && !e.member && (e.date === t || e.date === y)) ticks.push({ date: e.date, stepId: e.stepId, at: e.at, skip: !!e.skip, by: e.by || '' }); });
   ticks.sort((a, b) => (a.date + a.stepId < b.date + b.stepId ? -1 : 1));
-  return { ...view, qa, ticks, child: S.profile.childName || '' };
+  const sc = schoolCfg(); const lunch = {};
+  if (sc.on && sc.carersLunch) for (let i = 0; i < Math.min(7, view.span || 7); i++) { const d = addDays(t, i); const l = lunchPlanFor(d); if (l.length) lunch[d] = l; }
+  return { ...view, qa, ticks, lunch, child: S.profile.childName || '' };
 }
 // How the routine is going: evenings with every step done, and bedtimes against the routine's last step.
 function routineInsightHTML() {
@@ -1960,7 +2003,7 @@ export function renderScreenCard() {
   box.innerHTML = foldCard('screen', 'Screen time', sum, `${prog}
     <p class="outlook-tip scr-note"${note ? '' : ' hidden'}>${esc(note)}</p>
     ${quick}${rows ? `<div class="act-list">${rows}</div>` : ''}
-    <p class="hint">${tg && tg.screenMax ? `Based on the Australian 24-hour movement guidelines for ${esc(tg.label)}. ` : ''}Shared with everyone using this log. Time it from the timer card above. <button type="button" class="chip" data-scrother="1" data-scrday="1">Add for another day</button></p>`, false, 'act-card');
+    <p class="hint">${tg && tg.screenMax ? `Based on the Australian 24-hour movement guidelines for ${esc(tg.label)}. ` : ''}Shared with everyone using this log. <button type="button" class="chip" data-scrother="1" data-scrday="1">Add for another day</button></p>`, false, 'act-card');
   applySizes(box);
   const refresh = () => { renderScreenCard(); if (S.tab === 'insights') renderInsights(); };
   box.onclick = async (ev) => {
@@ -2159,7 +2202,6 @@ function toast(msg, action, action2) {
   toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2600);
 }
 // A row of jump links at the top of Settings, so each part is one tap away.
-const SET_GROUPS = [['Food and lunch box', 'Food'], ['Your child', 'Child'], ['You', 'You'], ['Family and carers', 'People'], ['People', 'People'], ['Medicines', 'Medicines'], ['Sync', 'Sync'], ['Backup file', 'Backup'], ['Feedback', 'Feedback'], ['Privacy', 'Privacy']];
 // Settings as a short menu: each line opens its own page with a Back button. The sections are moved, not rebuilt, so their
 // handlers keep working.
 const SKINS = [['slick', 'Slick'], ['calm', 'Calm'], ['warm', 'Warm'], ['sunny', 'Sunny'], ['night', 'Night']];
@@ -2204,6 +2246,8 @@ const SET_PAGES = [
   ['demo', 'Tour, guide and demo', () => (DEMO ? 'You are in the demo' : 'How it works, a guide, and a demo to show people')],
   ['privacy', 'Privacy, version and updates', () => `Version ${APP_VERSION}`],
 ];
+// The Settings menu in three groups.
+const SET_MENU = [['Your child and their week', ['child', 'meds', 'routines', 'food']], ['People and sharing', ['people', 'sync']], ['This app', ['you', 'track', 'demo', 'feedback', 'privacy']]];
 const SEC_PAGE = [['Your child', 'child'], ['You', 'you'], ['Sync', 'sync'], ['Backup file', 'sync'], ['People who help', 'people'], ['Family members', 'people'], ['Medicines', 'meds'], ['Food', 'food'], ['Feedback', 'feedback'], ['Privacy', 'privacy']];
 function addSettingsJump(body) {
   const pages = {}; const order = [];
@@ -2215,7 +2259,10 @@ function addSettingsJump(body) {
   const dm = document.createElement('div'); dm.className = 'set-section'; dm.innerHTML = demoFieldHTML(); pageFor('demo').appendChild(dm);
   if (!pages.routines) pageFor('routines');
   const menu = document.createElement('div'); menu.className = 'set-menu';
-  menu.innerHTML = SET_PAGES.filter(([k]) => pages[k]).map(([k, l, h]) => { let hint = ''; try { hint = h(); } catch { /* ignore */ } return `<button type="button" class="set-row" data-setpage="${k}"><span><b>${esc(l)}</b><small>${esc(hint)}</small></span><span aria-hidden="true">›</span></button>`; }).join('');
+  const row = ([k, l, h]) => { let hint = ''; try { hint = h(); } catch { /* ignore */ } return `<button type="button" class="set-row" data-setpage="${k}"><span><b>${esc(l)}</b><small>${esc(hint)}</small></span><span aria-hidden="true">›</span></button>`; };
+  const grouped = new Set(SET_MENU.flatMap(([, ks]) => ks));
+  menu.innerHTML = SET_MENU.map(([g, ks]) => { const rows = ks.map((k) => SET_PAGES.find((x) => x[0] === k)).filter((x) => x && pages[x[0]]); return rows.length ? `<h3 class="set-grp-h">${esc(g)}</h3><div class="set-grp">${rows.map(row).join('')}</div>` : ''; }).join('')
+    + SET_PAGES.filter(([k]) => pages[k] && !grouped.has(k)).map(row).join('');
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
     const dx = ev.target.closest('[data-demo]'); if (dx) { demoAction(dx.dataset.demo); return; }
@@ -2281,7 +2328,7 @@ async function demoAction(k) {
 function demoFieldHTML() {
   return DEMO ? `<p class="hint">You're in the demo. Everything here is made up, and changes stay in the demo.</p>
     <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="own">Start your own</button><a class="chip" href="guide/Little-One-Guide.pdf" target="_blank" rel="noopener">Read the guide (PDF)</a><button type="button" class="chip" data-demo="reset">Reset the demo</button><button type="button" class="chip" data-demo="leave">Leave the demo</button></div>`
-    : `<p class="hint">The tour lights up each part of Today with a note on what it's for. The demo is the app with a made-up child, for showing someone how it works. Your own log isn't touched, and you can come straight back.</p>
+    : `<p class="hint">The tour shows what each part of Today is for. The demo is the app with a made-up child, for showing people. Your own log isn't touched.</p>
     <div class="act-btns"><button type="button" class="chip" data-demo="tour">Take the tour</button><button type="button" class="chip" data-demo="open">Open the demo</button><a class="chip" href="guide/Little-One-Guide.pdf" target="_blank" rel="noopener">Read the guide (PDF)</a></div>`;
 }
 function showMain(opts = {}) {
@@ -3124,7 +3171,8 @@ function eatAsEntries() {
   return out;
 }
 function openEntry(id) {
-  if (String(id).startsWith('rt:')) { if (id === `rt:${today()}`) openCardSheet('routine-card'); else toast('Change routine times on the night, from Tonight’s routine'); return; }
+  if (String(id).startsWith('rt:')) { const d = String(id).slice(3); if (d === today() && !isHelper()) openCardSheet('routine-card'); else openRoutineNight(d); return; }
+  if (String(id).startsWith('sk:')) { openSickDay(String(id).slice(3)); return; }
   const e = S.entries.get(id); if (!e || e.deleted) return;
   if (e.cat === 'eat') { if (e.kind === 'level') { S.fold.eat = true; openTile('ate'); } else openMealSheet(e); return; }
   if (e.cat === 'lunch') { openRateSheet(e.date); return; }
@@ -3264,7 +3312,7 @@ function entryCardHTML(e, nightByWake, grp) {
 
 function renderHistory() {
   S.uwDays = unwellDays(allE());
-  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries()]);
+  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries()]);
   const counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
   const fr = $('#filter-row');
   fr.innerHTML = `<button type="button" class="chip" data-filter="all" aria-pressed="${S.hist.cat === 'all'}">All <span class="n">${all.length}</span></button>`
@@ -3296,7 +3344,7 @@ function renderHistory() {
   S.hist.groups = new Map();
   days.forEach(({ date, list: dayList }) => {
     const uw = S.uwDays && S.uwDays.get(date); const uwFlag = uw ? ` <button type="button" class="day-flag uw-flag" data-sick-day="${date}">Unwell${uw.size ? `: ${esc(Array.from(uw).slice(0, 2).map(reasonLabel).join(', '))}` : ''}</button>` : '';
-    const flag = (flagDays.has(date) ? ` <button type="button" class="day-flag${flagDays.get(date) ? ' over' : ''}" data-check-day="${date}">⚠ Supplement check</button>` : '') + uwFlag;
+    const flag = (flagDays.has(date) ? ` <button type="button" class="day-flag${flagDays.get(date) ? ' over' : ''}" data-check-day="${date}">⚠ Supplement check</button>` : '') + (dayList.some((e) => e._sk) ? '' : uwFlag);
     html += `<h3 class="day-head">${date === t ? 'Today' : date === y ? 'Yesterday' : esc(fmtDayLong(date))}${flag} <button type="button" class="day-flag bd-btn" data-bd-day="${date}">Day breakdown</button></h3>${date <= t ? attendDay(schoolCfg(), date, attEntry).map((r) => `<button type="button" class="att-line${r.absent ? ' absent' : ''}" data-att="${date}|${r.place.id}">${esc(attendText(r))}</button>`).join('') : ''}`;
     groupDay(dayList).forEach((g) => { html += g.items.length > 1 ? groupHTML(g, nightByWake) : entryCardHTML(g.items[0], nightByWake); });
   });
@@ -3729,7 +3777,7 @@ function weekSummary(end = today()) {
     const doses = medDoses();
     Object.entries(medPlans()).filter(([, p]) => p.times && p.times.length && !p.removed).map(([id, p]) => {
       let sched = 0; let given = 0;
-      for (let i = 0; i < 7; i++) { const d = addDays(end, -i); if (d < firstLog || !activeOn(p, d)) continue; p.times.forEach((t) => { if (d === end && hmMin(t) > nowMin()) return; sched++; const x = doses.find((y) => y.planId === id && y.date === d && y.slot === t); if (x && ['taken', 'late', 'backup'].includes(x.status)) given++; }); }
+      for (let i = 0; i < 7; i++) { const d = addDays(end, -i); if (d < firstLog) continue; slotsFor(p, d).forEach((t) => { if (d === end && hmMin(t) > nowMin()) return; sched++; const x = doses.find((y) => y.planId === id && y.date === d && y.slot === t); if (x && ['taken', 'late', 'backup'].includes(x.status)) given++; }); }
       return { p, sched, given };
     }).filter((x) => x.sched >= 3).sort((p, q) => p.given / p.sched - q.given / q.sched).slice(0, 2)
       .forEach(({ p, sched, given }) => cards.push({ k: 'meds', em: '💊', big: `${given} of ${sched}`, label: p.name, ctx: given === sched ? 'Every dose given' : `${sched - given} not given or not ticked` }));
@@ -3807,7 +3855,75 @@ function defaultExport() {
     range: '30', from: addDays(today(), -29), to: today(),
     cats: new Set(CATS.map((c) => c.k)), srcs: new Set(SOURCES.map((s) => s.k)), sevs: new Set([1, 2, 3]),
     summary: true, notes: true, by: true, labs: true, sleep: true, order: 'date',
+    sick: true, meds: true, eat: true, school: true, appts: true,
   };
+}
+// ---- Report sections beyond the log entries: sick days, medicines and supplements, eating, school and care, appointments.
+// Each is { key, title, intro?, items?: [{ lead, text }], table?: { head, w, rows }, foot? }. Shared by the PDF and the text copy.
+const EXTRA_SECTIONS = [['sick', 'Sick days and temperatures', 'Unwell days, what was going on, temperatures and as-needed doses'], ['meds', 'Medicines and supplements', 'Each daily item: doses given, late and missed'], ['eat', 'Eating', 'Meals logged each day and low-eating days'], ['school', 'School and care', 'Days and hours at each place, days away and part days'], ['appts', 'Appointments', 'Visits in this period and the next one booked']];
+function reportSections(from, to, only) {
+  const x = S.exp || {}; const on = (k) => (only ? only === k : x[k] !== false);
+  const E = allE(); const inR = (d) => d >= from && d <= to; const out = []; const plans = medPlans(); const doses = medDoses();
+  const t = today(); const firstLog = allEntries().reduce((m, e) => (e && !e.deleted && e.date && e.date < m ? e.date : m), t);
+  const days = []; for (let d = from; d <= to && days.length < 4000; d = addDays(d, 1)) days.push(d);
+  if (on('sick')) {
+    const ud = unwellDays(E); const ts = tempReadings(E).filter((r) => inR(r.date));
+    const prn = doses.filter((d) => plans[d.planId] && isPrn(plans[d.planId]) && d.status !== 'missed' && inR(d.date));
+    const ds = Array.from(new Set([...Array.from(ud.keys()).filter(inR), ...ts.map((r) => r.date), ...prn.map((d) => d.date)])).sort();
+    if (ds.length) {
+      const uwN = ds.filter((d) => ud.has(d)).length; const sp = spells(ds.filter((d) => ud.has(d))); const hi = ts.length ? Math.max(...ts.map((r) => r.value)) : null;
+      out.push({ key: 'sick', title: 'Sick days', intro: `${uwN ? `${uwN} unwell day${uwN === 1 ? '' : 's'}${sp.length > 1 ? ` in ${sp.length} separate spells` : ''}` : 'No days marked unwell'}${hi != null ? `. Highest temperature ${hi.toFixed(1)}°` : ''}${prn.length ? `. ${prn.length} as-needed dose${prn.length === 1 ? '' : 's'} given` : ''}.`,
+        items: ds.map((d) => {
+          const rs = Array.from(ud.get(d) || []).map(reasonLabel);
+          const tq = ts.filter((r) => r.date === d).map((r) => `${r.value.toFixed(1)}° at ${fmtTime(r.time)}`);
+          const dz = prn.filter((z) => z.date === d).sort((p, q) => String(p.takenAt || p.slot).localeCompare(String(q.takenAt || q.slot))).map((z) => `${plans[z.planId].name} at ${fmtTime(z.takenAt || z.slot)}`);
+          return { lead: fmtDayShort(d), text: [ud.has(d) ? (rs.length ? rs.join(', ') : 'Unwell') : '', tq.length ? `Temperatures: ${tq.join(', ')}` : '', dz.length ? `Given: ${dz.join(', ')}` : ''].filter(Boolean).join('. ') + '.' };
+        }) });
+    }
+  }
+  if (on('meds')) {
+    const sm = new Map(doses.map((d) => [`${d.planId}|${d.date}|${d.slot}`, d])); const rows = []; const foot = [];
+    Object.entries(plans).forEach(([id, p]) => {
+      if (isPrn(p)) { const n = doses.filter((d) => d.planId === id && d.status !== 'missed' && inR(d.date)).length; if (n) rows.push([p.name, p.dose || '', 'As needed', `${n} dose${n === 1 ? '' : 's'} given`]); return; }
+      let due = 0; let given = 0; let late = 0; let backup = 0; let missed = 0; let unl = 0;
+      days.forEach((d) => { if (d < firstLog) return; slotsFor(p, d).forEach((s) => { if (d === t && hmMin(s) > nowMin()) return; due++; const z = sm.get(`${id}|${d}|${s}`); if (!z) unl++; else if (z.status === 'missed') missed++; else { given++; if (z.status === 'late') late++; if (z.status === 'backup') backup++; } }); });
+      if (!due) return;
+      rows.push([p.name, p.dose || '', `${p.times.map(fmtTime).join(', ')}${p.days.length ? ` (${p.days.map((n) => DAY_NAMES[n]).join(' ')})` : ''}`, `${given} of ${due} given (${Math.round((given / due) * 100)}%)${late ? `, ${late} late` : ''}${backup ? `, ${backup} with the backup` : ''}${missed ? `, ${missed} missed` : ''}${unl ? `, ${unl} not ticked` : ''}`]);
+      if (p.retest && p.retest >= from) foot.push(`${p.retestLabel || 'Review'} for ${p.name}: ${fmtDayShort(p.retest)}.`);
+      if (p.start && inR(p.start)) foot.push(`${p.name} started ${fmtDayShort(p.start)}.`);
+    });
+    if (rows.length) out.push({ key: 'meds', title: 'Medicines and supplements', table: { head: ['Item', 'Dose', 'When', 'In this period'], w: [0.27, 0.2, 0.2, 0.33], rows }, foot: foot.join(' ') });
+  }
+  if (on('eat')) {
+    const items = []; let low = 0; let logged = 0;
+    days.forEach((d) => {
+      const ms = mealsOf(E, d); const set = eatLevel(E, d); const auto = ms.length ? autoEatLevel(ms) : ''; const lvl = set || auto; if (!ms.length && !set) return;
+      logged++; if (lvl === 'low') low++;
+      items.push({ lead: fmtDayShort(d), text: `${lvl ? `${EAT_LEVELS[lvl]}${!set ? ' (from meals)' : ''}` : 'No level'}${ms.length ? `: ${ms.map((m) => `${m.title || (m.kind === 'snack' ? 'Snack' : 'Meal')} (${PORTIONS[m.portion].toLowerCase()})`).join(', ')}` : ''}.` });
+    });
+    const lunches = E.filter((e) => e && !e.deleted && e.cat === 'lunch' && inR(e.date));
+    const back = itemStats(lunches).filter((s) => s.n >= 2 && s.avg <= 50).sort((p, q) => p.avg - q.avg).slice(0, 4);
+    if (items.length) out.push({ key: 'eat', title: 'Eating', intro: `Meals or an eating level logged on ${logged} day${logged === 1 ? '' : 's'}. ${low ? `Low-eating days: ${low}.` : 'No low-eating days.'} Portions are rough: a little, about half, most or all.`, items, foot: back.length ? `Lunch boxes: often comes back ${back.map((s) => `${s.name} (about ${s.avg}% eaten)`).join(', ')}.` : '' });
+  }
+  if (on('school')) {
+    const sc = schoolCfg();
+    if (sc.on && sc.places.length) {
+      const per = new Map(); const away = []; const part = [];
+      days.forEach((d) => { if (d < firstLog || d > t) return; attendDay(sc, d, attEntry).forEach((r) => { if (d === t && r.place.end && hmMin(r.place.end) > nowMin() && !r.absent) return; const v = per.get(r.place.name) || { days: 0, mins: 0, away: 0 }; if (r.absent) { v.away++; away.push(`${fmtDayShort(d)}: ${r.place.name}, ${ABSENCE[r.reason].toLowerCase()}${r.note ? ` (${r.note})` : ''}`); } else { v.days++; v.mins += r.mins; if (r.late || r.early || r.out) part.push(`${fmtDayShort(d)}: ${attendText(r)}`); } per.set(r.place.name, v); }); });
+      if (per.size) out.push({ key: 'school', title: 'School and care', items: Array.from(per.entries()).map(([n, v]) => ({ lead: n, text: `${v.days} day${v.days === 1 ? '' : 's'}${v.mins ? `, ${fmtDur(v.mins)} in total` : ''}${v.away ? `. Away ${v.away} day${v.away === 1 ? '' : 's'}` : ''}.` })).concat(away.length ? [{ lead: 'Days away', text: away.join('; ') + '.' }] : []).concat(part.length ? [{ lead: 'Part days', text: part.join('; ') + '.' }] : []) });
+    }
+  }
+  if (on('appts') && !isHelper()) {
+    const h = home(); const vis = [];
+    Object.values(h.appts).filter((ap) => !ap.removed).forEach((ap) => occurrences(ap, ap.date, to).forEach((o) => { if (inR(o.date) && o.date <= t) vis.push({ ...o, ap }); }));
+    vis.sort((p, q) => (p.date < q.date ? -1 : 1));
+    const outcome = (o) => { const e = live().find((x) => x.cat === 'health' && x.date === o.date && String(x.title || '').startsWith(o.ap.who)); return e && e.notes ? e.notes.replace(/\n+/g, ' ') : ''; };
+    const items = vis.map((o) => ({ lead: fmtDayShort(o.date), text: `${[o.ap.who, o.ap.what].filter(Boolean).join(': ')}${o.ap.place ? `, ${o.ap.place}` : ''}${o.ap.done && o.ap.done[o.date] && o.ap.done[o.date].skip ? ' (didn’t go ahead)' : ''}${outcome(o) ? `. ${outcome(o)}` : ''}` }));
+    const next = upcoming(h.appts, t, nowHHMM(), 365)[0];
+    if (next) items.push({ lead: 'Next booked', text: `${fmtDayShort(next.date)}${next.time ? ` ${fmtTime(next.time)}` : ''}: ${[next.appt.who, next.appt.what].filter(Boolean).join(', ')}${next.appt.place ? `, ${next.appt.place}` : ''}` });
+    if (items.length) out.push({ key: 'appts', title: 'Appointments', items });
+  }
+  return out;
 }
 function exportPeriod() {
   const x = S.exp; const t = today();
@@ -3827,6 +3943,9 @@ function renderExport() {
   const cc = {}; const sc = {}; const vc = {};
   inPeriod.forEach((e) => { cc[e.cat] = (cc[e.cat] || 0) + 1; sc[srcKey(e)] = (sc[srcKey(e)] || 0) + 1; if (!noConcern(e)) vc[e.sev || 1] = (vc[e.sev || 1] || 0) + 1; });
   const count = exportList().length;
+  EXTRA_SECTIONS.forEach(([k]) => { if (x[k] === undefined) x[k] = true; });
+  const secAll = reportSections(p.from, p.to, null); const secOn = secAll.filter((s) => x[s.key] !== false);
+  const hasSec = (k) => reportSections(p.from, p.to, k).length > 0;
   const ranges = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time'], ['custom', 'Choose dates']];
   const check = (group, k, label, em, n, on) => `<label class="check"><input type="checkbox" data-group="${group}" value="${k}" ${on ? 'checked' : ''}>${em ? `<span class="em" aria-hidden="true">${em}</span>` : ''}<span>${label}</span><span class="n">${n || 0}</span></label>`;
   const toggle = (k, label, sub) => `<label class="toggle"><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="switch"><input type="checkbox" data-opt="${k}" ${x[k] ? 'checked' : ''}><span></span></span></label>`;
@@ -3838,9 +3957,11 @@ function renderExport() {
       ${x.range === 'custom' ? `<div class="row2 mt10"><div><label class="label" for="ex-from">From</label><input class="input" type="date" id="ex-from" data-date="from" max="${today()}" value="${esc(x.from)}"></div><div><label class="label" for="ex-to">To</label><input class="input" type="date" id="ex-to" data-date="to" max="${today()}" value="${esc(x.to)}"></div></div>` : `<p class="hint">${esc(fmtDateFull(p.from))} to ${esc(fmtDateFull(p.to))}</p>`}
     </div>
     <div class="group">
-      <div class="group-head"><span class="label">Areas</span><span class="mini-links"><button type="button" data-all="cats">All</button><button type="button" data-none="cats">None</button></span></div>
-      <div class="check-list">${CATS.map((c) => check('cats', c.k, c.label, c.em, cc[c.k], x.cats.has(c.k))).join('')}</div>
+      <div class="group-head"><span class="label">Log areas</span><span class="mini-links"><button type="button" data-all="cats">All</button><button type="button" data-none="cats">None</button></span></div>
+      <div class="check-list">${CATS.filter((c) => S.expAllAreas || cc[c.k]).map((c) => check('cats', c.k, c.label, c.em, cc[c.k], x.cats.has(c.k))).join('') || '<p class="hint">Nothing logged in this period.</p>'}</div>
+      ${CATS.some((c) => !cc[c.k]) ? `<button type="button" class="linkish" data-act="all-areas">${S.expAllAreas ? 'Show only areas with entries' : `Show all areas (${CATS.filter((c) => !cc[c.k]).length} with nothing logged)`}</button>` : ''}
     </div>
+    <details class="group more-choices"${S.expMore ? ' open' : ''}><summary>More choices: who saw it, concern level, order</summary>
     <div class="group">
       <div class="group-head"><span class="label">Seen or reported by</span><span class="mini-links"><button type="button" data-all="srcs">All</button><button type="button" data-none="srcs">None</button></span></div>
       <div class="check-list">${SOURCES.map((s) => check('srcs', s.k, s.label, s.em, sc[s.k], x.srcs.has(s.k))).join('')}</div>
@@ -3848,8 +3969,13 @@ function renderExport() {
     <div class="group">
       <div class="group-head"><span class="label">Concern level</span></div>
       <div class="check-list">${[1, 2, 3].map((n) => check('sevs', String(n), SEV[n], '', vc[n], x.sevs.has(n))).join('')}</div>
-      <p class="hint">Entries without a concern level (including wins, supplements and blood tests) are included whenever their area is ticked.</p>
+      <p class="hint">Entries without a concern level, like wins, are included whenever their area is ticked.</p>
     </div>
+    <div class="group">
+      <div class="group-head"><span class="label">Order entries</span></div>
+      <div class="chips"><button type="button" class="chip solid" data-order="date" aria-pressed="${x.order === 'date'}">By date</button><button type="button" class="chip solid" data-order="area" aria-pressed="${x.order === 'area'}">Grouped by area</button></div>
+    </div>
+    </details>
     <div class="group">
       <div class="group-head"><span class="label">Include</span></div>
       <div class="card pad-card">
@@ -3859,21 +3985,23 @@ function renderExport() {
         ${toggle('sleep', 'Overnight sleep table', 'Bedtime, wake time and hours slept each night')}
         ${toggle('labs', 'Blood test table and charts', 'Each test over time, with its normal range')}
       </div>
-    </div>
-    <div class="group">
-      <div class="group-head"><span class="label">Order entries</span></div>
-      <div class="chips"><button type="button" class="chip solid" data-order="date" aria-pressed="${x.order === 'date'}">By date</button><button type="button" class="chip solid" data-order="area" aria-pressed="${x.order === 'area'}">Grouped by area</button></div>
+      <h4 class="eat-sub">Also include</h4>
+      <div class="card pad-card">
+        ${EXTRA_SECTIONS.map(([k, l, sub]) => toggle(k, l, hasSec(k) ? sub : 'Nothing logged in this period')).join('')}
+      </div>
     </div>
     <div class="export-bar">
-      <p class="export-count">${count ? `${count} ${count === 1 ? 'entry' : 'entries'} will be included` : 'No entries match these choices'}</p>
-      <button type="button" class="btn primary block" data-act="make-pdf" ${count ? '' : 'disabled'}>Create PDF</button>
+      <p class="export-count">${count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : 'No log entries'}${secOn.length ? `${count ? ', plus' : ', but'} ${secOn.map((s) => s.title.toLowerCase()).join(', ')}` : ''}</p>
+      <button type="button" class="btn primary block" data-act="make-pdf" ${count || secOn.length ? '' : 'disabled'}>Create PDF</button>
       <div id="pdf-ready"></div>
-      <div class="center"><button type="button" class="linkish" data-act="copy-text" ${count ? '' : 'disabled'}>Copy as text instead</button></div>
+      <div class="center"><button type="button" class="linkish" data-act="copy-text" ${count || secOn.length ? '' : 'disabled'}>Copy as text instead</button></div>
     </div>`;
   renderPdfReady();
+  const det = el.querySelector('details.more-choices'); if (det) det.addEventListener('toggle', () => { S.expMore = det.open; });
 
   el.onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
+    if (b.dataset.act === 'all-areas') { S.expAllAreas = !S.expAllAreas; renderExport(); return; }
     if (b.dataset.range) { x.range = b.dataset.range; x.note = ''; S.lastPdf = null; renderExport(); }
     else if (b.dataset.order) { x.order = b.dataset.order; S.lastPdf = null; renderExport(); }
     else if (b.dataset.all) { const g = b.dataset.all; x[g] = new Set(g === 'cats' ? CATS.map((c) => c.k) : SOURCES.map((s) => s.k)); S.lastPdf = null; renderExport(); }
@@ -3922,6 +4050,7 @@ function reportData() {
     opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order },
     guide: sleepGuide(),
     entries: list, stats: computeStats(list), badge: null,
+    sections: reportSections(p.from, p.to), purpose: x.note || '',
   };
 }
 
@@ -3945,6 +4074,7 @@ function reportText() {
   const L = [];
   L.push('Little One: health and wellbeing report');
   if (d.child) L.push(`For ${d.child}`);
+  if (d.purpose) L.push(d.purpose);
   L.push(d.period, `Areas: ${d.areas}`, `Seen or reported by: ${d.sources}`, `Concern level: ${d.levels}`, '');
   if (d.opts.summary) {
     L.push(`Summary: ${d.stats.total} entries over ${d.stats.days} days, ${d.stats.high} high concern.`);
@@ -3958,6 +4088,15 @@ function reportText() {
     nights.forEach((n) => L.push(`- Night of ${fmtDayShort(n.date)}: ${fmtTime(n.bed)} to ${fmtTime(n.wake)}, ${fmtDur(n.mins)} asleep${n.wakings ? `, ${wokeText(n)}` : ''}`));
     L.push('');
   }
+  (d.sections || []).forEach((s) => {
+    L.push(s.title.toUpperCase());
+    if (s.intro) L.push(s.intro);
+    if (s.table) s.table.rows.forEach((r) => L.push(`- ${r.filter(Boolean).join(' · ')}`));
+    (s.items || []).forEach((it) => L.push(`- ${it.lead ? `${it.lead}: ` : ''}${it.text}`));
+    if (s.foot) L.push(s.foot);
+    L.push('');
+  });
+  if (d.entries.length) L.push('LOG ENTRIES');
   d.entries.forEach((e) => {
     const c = CAT[e.cat] || CAT.other;
     const meta = [fmtDayShort(e.date), e.time ? fmtTime(e.time) : e.tod, c.label, noConcern(e) ? '' : `${SEV[e.sev] || 'Mild'} concern`, `seen by ${srcLabel(e)}`, d.opts.by && e.by && e.by !== srcLabel(e) ? `logged by ${e.by}` : ''].filter(Boolean).join(', ');
@@ -4368,8 +4507,8 @@ async function openSettings() {
       </select></div>
       <div class="field"><label class="label" for="st-birth">Birth month and year</label><input class="input" id="st-birth" type="month" max="${today().slice(0, 7)}" value="${esc(S.profile.childBirth || '')}"><p class="hint">Only used on this phone to work out growth percentiles (the day of birth isn't needed). Both are shared, locked, with your partner's phone.</p></div>
       <div class="field"><label class="label" for="st-guide">Sleep guideline</label><select class="select" id="st-guide">
-        <option value="3-5"${(S.profile.sleepGuide || '3-5') === '3-5' ? ' selected' : ''}>Ages 3–5: 10–13 hours a day</option>
-        <option value="5-13"${S.profile.sleepGuide === '5-13' ? ' selected' : ''}>Ages 5–13: 9–11 hours a night</option>
+        <option value="3-5"${(S.profile.sleepGuide || autoGuideKey()) === '3-5' ? ' selected' : ''}>Ages 3–5: 10–13 hours a day</option>
+        <option value="5-13"${(S.profile.sleepGuide || autoGuideKey()) === '5-13' ? ' selected' : ''}>Ages 5–13: 9–11 hours a night</option>
         <option value="off"${S.profile.sleepGuide === 'off' ? ' selected' : ''}>Don't show a guideline</option>
       </select><p class="hint">From Australia's 24-Hour Movement Guidelines. Shown as a band on the sleep chart. The 3–5 guideline includes naps.</p></div>
       <div class="field" data-sgrp="track"><span class="label">What I track</span>

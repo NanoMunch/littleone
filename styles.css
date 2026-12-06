@@ -1042,3 +1042,37 @@ html.typing #log-form [data-act="save-entry"] { bottom: 10px; }
 .since-btn { margin-top: 10px; }
 .since-note { background: var(--lavender-bg); border-radius: 14px; padding: 11px 13px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 3px; font-size: .9rem; }
 .since-note small { color: var(--muted); font-size: .8rem; }
+
+/* ---------- refinements 1.39 ---------- */
+/* Feedback: a small round button, so it doesn't sit over cards and entries */
+.fb-fab { width: 42px; height: 42px; padding: 0; justify-content: center; opacity: .94; }
+#app[data-screen="main"] .fb-fab { display: inline-flex; }
+/* Dark mode: calmer check-in card and first choice (no bright slabs at night), and readable buttons */
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup { background: color-mix(in srgb, var(--terracotta) 14%, var(--card)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--terracotta) 38%, var(--line)); }
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup .pr-top small { color: var(--muted); }
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup .pr-q.row { border-top-color: var(--line); }
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup .pr-feel button { background: rgba(255, 255, 255, .07); color: var(--ink); }
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup .pr-b { background: var(--terracotta); color: #10131a; }
+html[data-mode="dark"]:not([data-skin="slick"]) .prompt.wrapup .pr-b.o { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+:root .prompt.wrapup .pr-b.o { color: inherit; }
+html[data-mode="dark"]:not([data-skin="slick"]) .q-opt.first { background: color-mix(in srgb, var(--terracotta) 20%, var(--card)); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--terracotta) 55%, transparent); }
+html[data-mode="dark"]:not([data-skin="slick"]) .q-opt.first small { color: var(--muted); }
+html[data-mode="dark"]:not([data-skin="slick"]) .q-opt.first .q-em { background: rgba(255, 255, 255, .07); color: var(--terracotta); }
+
+/* Settings menu groups */
+.set-grp-h { margin: 18px 4px 6px; font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.set-grp-h:first-child { margin-top: 4px; }
+.set-grp { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md, 14px); overflow: hidden; }
+.set-grp .set-row { border-top: 0; border-bottom: 1px solid var(--line); margin: 0; border-radius: 0; padding: 12px 14px; }
+.set-grp .set-row:last-child { border-bottom: 0; }
+:root[data-skin="slick"] .set-grp { border-color: transparent; box-shadow: var(--shadow); }
+
+/* an earlier night's routine */
+.rn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.rn-row:last-child { border-bottom: 0; } .rn-row small { display: block; color: var(--muted); font-size: .82rem; }
+
+/* report: advanced choices folded away */
+.more-choices > summary { cursor: pointer; color: var(--terracotta-ink); font-weight: 600; font-size: .92rem; padding: 6px 0; list-style: none; }
+.more-choices > summary::-webkit-details-marker { display: none; }
+.more-choices > summary::before { content: '▸ '; } .more-choices[open] > summary::before { content: '▾ '; }
+.more-choices[open] > summary { margin-bottom: 8px; }

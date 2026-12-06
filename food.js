@@ -74,7 +74,7 @@ export function cleanSchool(c) {
   if (!Array.isArray(c.places) && (c.days || c.breaks || c.on)) places = [cleanPlace({ id: 'p1', name: 'School', type: 'school', days: Array.isArray(c.days) ? c.days : [1, 2, 3, 4, 5], breaks: cleanBreaks(c.breaks, [{ id: 'mt', name: 'Morning tea' }, { id: 'lu', name: 'Lunch' }]) })];
   const off = (Array.isArray(c.off) ? c.off : []).map((o) => ({ from: ymd(o && o.from) ? o.from : '', to: ymd(o && o.to) ? o.to : '', label: txt(o && o.label, 30), place: txt(o && o.place, 12) })).filter((o) => o.from).map((o) => ({ ...o, to: o.to && o.to >= o.from ? o.to : o.from })).slice(-40);
   const live = places.filter((p) => !p.removed);
-  return { on: !!c.on, places: live, off, updatedAt: +c.updatedAt || 0,
+  return { on: !!c.on, places: live, off, carersLunch: c.carersLunch !== false, updatedAt: +c.updatedAt || 0,
     // kept for older code paths: the first packing place's days and breaks
     days: live[0] ? live[0].days : [], breaks: live.flatMap((p) => (p.pack ? p.breaks : [])) };
 }

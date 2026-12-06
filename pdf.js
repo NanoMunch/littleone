@@ -87,11 +87,13 @@ export async function buildPdf(data, h) {
   };
 
   // ---------- header ----------
-  font('serif', 'italic', 10, C.terra); doc.text('little one · daily log', ML, y, { baseline: 'top' }); y += 7;
+  try { const ic = await fetchB64('icons/icon-192.png'); doc.addImage(`data:image/png;base64,${ic}`, 'PNG', W - MR - 13, MT - 3, 13, 13); } catch (e) { /* no icon */ }
+  font('sans', 'bold', 10, C.terra); doc.text('Little One', ML, y, { baseline: 'top' }); y += 7;
   font('serif', 'normal', 24, C.deep); doc.text('Health and wellbeing report', ML, y, { baseline: 'top' }); y += 11.5;
   if (clean(data.child)) { font('serif', 'italic', 13, C.muted); doc.text(clean(`For ${data.child}`), ML, y, { baseline: 'top' }); y += 8; }
   y += 1;
   const metaRows = [
+    ...(data.purpose ? [['Prepared for', data.purpose]] : []),
     ['Period', data.period],
     ['Areas', data.areas],
     ['Seen or reported by', data.sources],
@@ -110,7 +112,7 @@ export async function buildPdf(data, h) {
 
   // ---------- summary ----------
   const st = data.stats;
-  if (data.opts.summary) {
+  if (data.opts.summary && data.entries.length) {
     h2('Summary');
     const bw = (CW - 8) / 3; const bh = 19;
     [[st.total, 'Entries'], [st.days, 'Days with entries'], [st.high, 'High concern']].forEach(([n, label], i) => {
@@ -218,6 +220,41 @@ export async function buildPdf(data, h) {
     y += 8;
   }
 
+  // ---------- more sections: sick days, medicines and supplements, eating, school and care, appointments ----------
+  for (const sec of data.sections || []) {
+    ensure(34); h2(sec.title);
+    if (sec.intro) { write(sec.intro, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45); y += 2.5; }
+    if (sec.table) {
+      const ws = sec.table.w.map((f) => f * CW); const xs = ws.map((_, i) => ML + ws.slice(0, i).reduce((p, q) => p + q, 0));
+      const head = () => { font('sans', 'bold', 8, C.muted); sec.table.head.forEach((t, i) => doc.text(clean(t), xs[i], y, { baseline: 'top' })); y += 4.6; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(ML, y - 0.8, W - MR, y - 0.8); };
+      ensure(14); head();
+      const step = lh(9, 1.4);
+      for (const row of sec.table.rows) {
+        font('sans', 'normal', 9, C.deep);
+        const cells = row.map((c, i) => lines(String(c == null ? '' : c), ws[i] - 3));
+        const hgt = Math.max(1, ...cells.map((L) => L.length)) * step + 1.6;
+        if (ensure(hgt)) head();
+        cells.forEach((L, i) => { font('sans', i === 0 ? 'bold' : 'normal', 9, C.deep); L.forEach((ln, j) => doc.text(ln, xs[i], y + j * step, { baseline: 'top' })); });
+        y += hgt;
+      }
+      y += 2;
+    }
+    if (sec.items) {
+      const lw = 36; const step = lh(9.5, 1.42);
+      for (const it of sec.items) {
+        font('sans', 'normal', 9.5, C.deep); const L = lines(it.text, CW - lw);
+        font('sans', 'bold', 9.5, C.deep); const LL = lines(it.lead || '', lw - 3);
+        ensure(Math.min(Math.max(L.length, LL.length) * step + 1.6, 40));
+        LL.forEach((ln, j) => doc.text(ln, ML, y + j * step, { baseline: 'top' }));
+        font('sans', 'normal', 9.5, C.deep); let yy = y;
+        for (const ln of L) { if (yy + step > H - MB) { newPage(); yy = y; font('sans', 'normal', 9.5, C.deep); } doc.text(ln, ML + lw, yy, { baseline: 'top' }); yy += step; }
+        y = Math.max(yy, y + LL.length * step) + 1.8;
+      }
+    }
+    if (sec.foot) { y += 1; write(sec.foot, ML, CW, 'serif', 'italic', 9, C.muted, 1.45); }
+    y += 7;
+  }
+
   // ---------- blood tests ----------
   const series = h.labSeries(data.entries);
   if (data.opts.labs && series.length) {
@@ -281,7 +318,7 @@ export async function buildPdf(data, h) {
   }
 
   // ---------- entries ----------
-  h2(`Entries (${data.entries.length})`);
+  if (data.entries.length || !(data.sections || []).length) h2(`Log entries (${data.entries.length})`);
   const flaggedLab = (e) => Array.isArray(e.results) && e.results.some((r) => /low|high/.test(h.labFlag(r)));
   const sevColor = (e) => (e.cat === 'win' ? C.terra : e.cat === 'sleep' && !e.sev ? C.lav : !e.sev && !h.noConcern({ cat: e.cat, sev: 1 }) ? [232, 197, 168] : e.cat === 'bloodtest' ? (flaggedLab(e) ? C.alert : C.sage) : e.cat === 'supplement' ? C.sky : e.sev === 3 ? C.alert : e.sev === 2 ? C.gold : C.sage);
   const block = (e, showDate, showArea) => {
@@ -337,7 +374,7 @@ export async function buildPdf(data, h) {
   };
 
   if (!data.entries.length) {
-    write('No entries match the choices for this report.', ML, CW, 'serif', 'italic', 11, C.muted);
+    if (!(data.sections || []).length) write('No entries match the choices for this report.', ML, CW, 'serif', 'italic', 11, C.muted);
   } else if (data.opts.order === 'area') {
     for (const k of Object.keys(h.CAT)) {
       const group = data.entries.filter((e) => (h.CAT[e.cat] ? e.cat : 'other') === k);

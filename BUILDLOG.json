@@ -1,5 +1,5 @@
 {
-  "version": "1.39.2",
+  "version": "1.39.3",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -216,6 +216,10 @@
     {
       "date": "2026-12-07",
       "notes": "1.39.2 As-needed doses (like Panadol or Nurofen) can be changed or deleted the same way: open the sick day and tap Edit beside the dose to fix the time it was given, or delete it. The countdown and chart update straight away."
+    },
+    {
+      "date": "2026-12-07",
+      "notes": "1.39.3 History shows each temperature and each as-needed dose as its own entry at its time; tap one to change or delete it. Unwell days keep a single line with what was going on. In the sick day, each reading and dose is a tidy row: tap it to change it, no extra buttons."
     }
   ]
 }

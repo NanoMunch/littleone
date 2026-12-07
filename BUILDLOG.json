@@ -1,5 +1,5 @@
 {
-  "version": "1.39.1",
+  "version": "1.39.2",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -212,6 +212,10 @@
     {
       "date": "2026-12-07",
       "notes": "1.39.1 Temperatures can be changed or deleted: open the sick day (tap the temperature box on Today, or the unwell line in History) and tap Edit beside a reading. Delete asks for a second tap."
+    },
+    {
+      "date": "2026-12-07",
+      "notes": "1.39.2 As-needed doses (like Panadol or Nurofen) can be changed or deleted the same way: open the sick day and tap Edit beside the dose to fix the time it was given, or delete it. The countdown and chart update straight away."
     }
   ]
 }

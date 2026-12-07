@@ -1,5 +1,5 @@
 {
-  "version": "1.39.3",
+  "version": "1.39.4",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -220,6 +220,10 @@
     {
       "date": "2026-12-07",
       "notes": "1.39.3 History shows each temperature and each as-needed dose as its own entry at its time; tap one to change or delete it. Unwell days keep a single line with what was going on. In the sick day, each reading and dose is a tidy row: tap it to change it, no extra buttons."
+    },
+    {
+      "date": "2026-12-07",
+      "notes": "1.39.4 As-needed doses record how much was actually given. Giving a dose has an Amount given box (filled in from the usual dose, change it if they had less or more), and editing a dose lets you change the amount as well as the time. The amount shows in the sick day, History and the report."
     }
   ]
 }

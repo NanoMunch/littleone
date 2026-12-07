@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.39.3';
+export const APP_VERSION = '1.39.4';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1025,16 +1025,17 @@ function openTempSheet(edit, fromHist) {
 // Change the time of an as-needed dose, or delete it, from the sick day.
 function openDoseEdit(d, fromHist) {
   const p = medPlans()[d.planId]; const name = p ? p.name : 'Dose'; const cur = d.takenAt || d.slot;
-  openSheet(`Edit ${name}`, `<div class="field"><label class="label" for="de-t">Time given</label><input class="input" id="de-t" type="time" value="${esc(cur)}"></div>
+  openSheet(`Edit ${name}`, `<div class="field two"><div><label class="label" for="de-t">Time given</label><input class="input" id="de-t" type="time" value="${esc(cur)}"></div><div><label class="label" for="de-a">Amount given</label><input class="input" id="de-a" maxlength="40" autocomplete="off" value="${esc(d.amount || (p && p.dose) || '')}" placeholder="e.g. 5 ml"></div></div>
     <button type="button" class="btn primary block" data-act="de-save">Save</button><button type="button" class="btn ghost block mt10" data-act="de-del">Delete this dose</button>`, { onMount: (b) => {
     b.onclick = async (ev) => {
       const del = ev.target.closest('[data-act="de-del"]');
       if (del) { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await saveActivity({ id: d.id, deleted: true, updatedAt: Date.now(), by: S.myName || '' }); await linkDoseLog(d.id, null); closeSheet(); afterSick(); toast(`Deleted ${name} at ${fmtTime(cur)}`); if (!fromHist) openSickDay(d.date); return; }
       if (!ev.target.closest('[data-act="de-save"]')) return;
-      const t = $('#de-t', b).value; if (!t) return; if (t === cur) { closeSheet(); if (!fromHist) openSickDay(d.date); return; }
+      const t = $('#de-t', b).value; if (!t) return; const amt = ($('#de-a', b).value || '').trim().slice(0, 40);
+      if (t === cur) { await saveActivity({ ...d, amount: amt || undefined, updatedAt: Date.now() }); closeSheet(); afterSick(); toast(`${name}: ${amt || 'saved'}`); if (!fromHist) openSickDay(d.date); return; }
       // The time is part of a dose's id, so the dose moves to a new entry and the old one is removed.
       const now = Date.now(); const nid = doseId(d.planId, d.date, t);
-      await saveActivity({ ...d, id: nid, slot: t, takenAt: t, time: t, tod: todOf(t), updatedAt: now, deleted: undefined });
+      await saveActivity({ ...d, id: nid, slot: t, takenAt: t, time: t, tod: todOf(t), amount: amt || undefined, updatedAt: now, deleted: undefined });
       await saveActivity({ id: d.id, deleted: true, updatedAt: now, by: S.myName || '' }); await linkDoseLog(d.id, null);
       closeSheet(); afterSick(); toast(`${name}: ${fmtTime(t)}`); if (!fromHist) openSickDay(d.date);
     };
@@ -1044,7 +1045,7 @@ function openPrnSheet(id) {
   const p = medPlans()[id]; if (!p) return; const sel = new Set((sickMarker(today()) || {}).reasons || []);
   const st = prnStatus(p, medDoses().filter((d) => d.planId === id), Date.now());
   openSheet(`Give ${p.name}`, `${st && !st.canNow ? `<p class="hint warn-line">By the times you set, the next dose is from ${esc(fmtTime(hmFromMs(st.next)))}${st.reason === 'max' ? ' (the 24-hour limit is reached)' : ''}. Check the label or with your doctor or pharmacist if unsure.</p>` : ''}
-    <div class="field"><label class="label" for="pd-t">Time given</label><input class="input" id="pd-t" type="time" value="${nowHHMM()}"></div>
+    <div class="field two"><div><label class="label" for="pd-t">Time given</label><input class="input" id="pd-t" type="time" value="${nowHHMM()}"></div><div><label class="label" for="pd-a">Amount given</label><input class="input" id="pd-a" maxlength="40" autocomplete="off" value="${esc(p.dose || '')}" placeholder="e.g. 5 ml"></div></div>
     <div class="field"><span class="label">What's it for? (optional)</span>${reasonChips(sel)}</div>
     <div class="field"><label class="label" for="pd-temp">Temperature now (optional)</label><input class="input" id="pd-temp" type="number" inputmode="decimal" step="0.1" min="34" max="43" placeholder="e.g. 38.4"></div>
     <div class="actions"><button type="button" class="btn primary" data-act="pd-save">Save</button><button type="button" class="btn ghost" data-act="pd-just">Just the dose</button></div>`, { onMount: (b) => {
@@ -1052,7 +1053,7 @@ function openPrnSheet(id) {
       const c = ev.target.closest('[data-rs]'); if (c) { const k = c.dataset.rs; if (sel.has(k)) sel.delete(k); else sel.add(k); c.setAttribute('aria-pressed', String(sel.has(k))); return; }
       const a = ev.target.closest('[data-act]'); if (!a) return; const at = $('#pd-t', b).value || nowHHMM();
       const reasons = a.dataset.act === 'pd-save' ? pickReasons(b, sel) : [];
-      await setDose(id, today(), at, 'taken', { at, reasons });
+      await setDose(id, today(), at, 'taken', { at, reasons, amount: ($('#pd-a', b).value || '').trim() });
       if (reasons.length) await markSick(today(), reasons, false);
       const tv = parseFloat($('#pd-temp', b).value); if (a.dataset.act === 'pd-save' && tv >= 34 && tv <= 43) await saveTemp(tv.toFixed(1), at, `with ${p.name}`);
       closeSheet(); afterSick(); toast(`${p.name} logged at ${fmtTime(at)}`);
@@ -1081,7 +1082,7 @@ function sickDayHTML(date) {
   const reasons = Array.from(unwellDays(allE()).get(date) || []);
   const rs = tempReadings(allE()).filter((r) => r.date === date);
   const plans = medPlans(); const ds = medDoses().filter((d) => d.date === date && d.status !== 'missed' && plans[d.planId] && isPrn(plans[d.planId])).sort((a, b) => doseMs(a) - doseMs(b));
-  const rows = [...rs.map((r) => { const e = S.entries.get(r.id); return { ms: r.ms, t: `${r.value}°${e && e.notes ? ` · ${e.notes}` : ''}`, id: e && e.cat === 'temp' ? r.id : '' }; }), ...ds.map((d) => ({ ms: doseMs(d), t: `${plans[d.planId].name} given`, did: d.id }))].sort((a, b) => a.ms - b.ms);
+  const rows = [...rs.map((r) => { const e = S.entries.get(r.id); return { ms: r.ms, t: `${r.value}°${e && e.notes ? ` · ${e.notes}` : ''}`, id: e && e.cat === 'temp' ? r.id : '' }; }), ...ds.map((d) => ({ ms: doseMs(d), t: `${plans[d.planId].name} given${d.amount ? ` · ${d.amount}` : ''}`, did: d.id }))].sort((a, b) => a.ms - b.ms);
   const end = date === today() ? Date.now() : atMs(date, '23:59');
   const ids = Array.from(new Set(ds.map((d) => d.planId)));
   const marks = ds.map((d) => ({ ms: doseMs(d), gapH: plans[d.planId].gapH, letter: plans[d.planId].name.slice(0, 1).toUpperCase(), c: DOSE_COLS[ids.indexOf(d.planId) % 4] }));
@@ -1524,7 +1525,7 @@ function sickAsEntries() {
   E.forEach((e) => {
     if (!e || e.deleted) return;
     if (e.cat === 'temp' && e.date) out.push({ id: `tp:${e.id}`, cat: 'health', date: e.date, time: e.time, tod: todOf(e.time || '12:00'), title: `Temperature ${e.value}°`, notes: e.notes || '', sev: 0, src: e.src || 'parent', srcName: e.srcName || '', by: e.by || '', createdAt: atMs(e.date, e.time || '12:00'), updatedAt: e.updatedAt || 0, _sk: 1 });
-    if (e.cat === 'meddose' && e.status !== 'missed' && plans[e.planId] && isPrn(plans[e.planId])) { const t = e.takenAt || e.slot; out.push({ id: `ds:${e.id}`, cat: 'health', date: e.date, time: t, tod: todOf(t || '12:00'), title: `${plans[e.planId].name} given`, notes: (e.reasons || []).map(reasonLabel).join(', '), sev: 0, src: e.src || 'parent', srcName: e.srcName || '', by: e.by || '', createdAt: atMs(e.date, t || '12:00'), updatedAt: e.updatedAt || 0, _sk: 1 }); }
+    if (e.cat === 'meddose' && e.status !== 'missed' && plans[e.planId] && isPrn(plans[e.planId])) { const t = e.takenAt || e.slot; out.push({ id: `ds:${e.id}`, cat: 'health', date: e.date, time: t, tod: todOf(t || '12:00'), title: `${plans[e.planId].name} given${e.amount ? ` · ${e.amount}` : ''}`, notes: (e.reasons || []).map(reasonLabel).join(', '), sev: 0, src: e.src || 'parent', srcName: e.srcName || '', by: e.by || '', createdAt: atMs(e.date, t || '12:00'), updatedAt: e.updatedAt || 0, _sk: 1 }); }
   });
   return out;
 }
@@ -3895,7 +3896,7 @@ function reportSections(from, to, only) {
         items: ds.map((d) => {
           const rs = Array.from(ud.get(d) || []).map(reasonLabel);
           const tq = ts.filter((r) => r.date === d).map((r) => `${r.value.toFixed(1)}° at ${fmtTime(r.time)}`);
-          const dz = prn.filter((z) => z.date === d).sort((p, q) => String(p.takenAt || p.slot).localeCompare(String(q.takenAt || q.slot))).map((z) => `${plans[z.planId].name} at ${fmtTime(z.takenAt || z.slot)}`);
+          const dz = prn.filter((z) => z.date === d).sort((p, q) => String(p.takenAt || p.slot).localeCompare(String(q.takenAt || q.slot))).map((z) => `${plans[z.planId].name}${z.amount ? ` ${z.amount}` : ''} at ${fmtTime(z.takenAt || z.slot)}`);
           return { lead: fmtDayShort(d), text: [ud.has(d) ? (rs.length ? rs.join(', ') : 'Unwell') : '', tq.length ? `Temperatures: ${tq.join(', ')}` : '', dz.length ? `Given: ${dz.join(', ')}` : ''].filter(Boolean).join('. ') + '.' };
         }) });
     }
@@ -5114,7 +5115,7 @@ async function setDose(planId, date, slot, status, extra = {}) {
   if (cur && !cur.deleted && cur.status === status && (status !== 'backup' || cur.backupIdx === extra.backupIdx)) { await saveActivity({ id, deleted: true, updatedAt: now, by: S.myName || '' }); await linkDoseLog(id, null); return; }
   const takenAt = status === 'missed' ? '' : (extra.at || nowHHMM());
   const bk = status === 'backup' && p ? p.backups[extra.backupIdx] : null;
-  await saveActivity({ id, createdAt: cur && cur.createdAt ? cur.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'meddose', planId, date, slot, status, backupIdx: bk ? extra.backupIdx : undefined, backupName: bk ? bk.med : undefined, sameNut: bk ? sameNutrient(p.item, bk) : undefined, reasons: Array.isArray(extra.reasons) && extra.reasons.length ? extra.reasons : undefined, takenAt, tod: todForTime(slot) || 'Morning', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date });
+  await saveActivity({ id, createdAt: cur && cur.createdAt ? cur.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'meddose', planId, date, slot, status, backupIdx: bk ? extra.backupIdx : undefined, backupName: bk ? bk.med : undefined, sameNut: bk ? sameNutrient(p.item, bk) : undefined, reasons: Array.isArray(extra.reasons) && extra.reasons.length ? extra.reasons : undefined, amount: extra.amount ? String(extra.amount).slice(0, 40) : undefined, takenAt, tod: todForTime(slot) || 'Morning', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date });
   if (p && p.supply != null && (status === 'taken' || status === 'late') && !(cur && !cur.deleted && cur.status !== 'missed')) { const all = medPlans(); all[planId] = { ...all[planId], supply: Math.max(0, p.supply - 1), updatedAt: Date.now() }; await savePlans(all); }
   // A supplement given from the plan also goes in the log as a supplement, so nutrient totals and checks include it.
   const item = !p || p.kind !== 'supplement' || status === 'missed' ? null : bk || p.item || { med: p.name, dose: p.dose, contents: [], product: '', units: '' };

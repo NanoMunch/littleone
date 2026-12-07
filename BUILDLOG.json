@@ -1,5 +1,5 @@
 {
-  "version": "1.39.0",
+  "version": "1.39.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -208,6 +208,10 @@
     {
       "date": "2026-12-06",
       "notes": "1.39.0 Refinements. The report now has more in it, each with its own switch under Also include: sick days (what was going on, every temperature and as-needed dose), medicines and supplements (doses given, late, missed and not ticked for each daily item), eating (meals and the level each day, low-eating days, lunch box items that often come back), school and care (days, hours, days away and part days) and appointments (visits in the period and the next one booked). The PDF carries the app name and icon, and a Since the last visit report says who it's for. Log areas with nothing in the period are tucked away, and who saw it, concern level and order are under More choices. History: each unwell day shows as one line (what was going on, the highest temperature, doses given), even when nothing else was logged; tap it for the sick day. Tap an earlier night's bedtime routine to fix a step's time. Days ahead shows the lunch box lists with where things are kept, and carers see them too (a switch in School, care and lunch box). Settings is grouped into Your child and their week, People and sharing, and This app. Dark mode: the evening wrap-up is calmer and its buttons are readable. The Feedback button is a small round button so it doesn't cover things. The sleep guideline follows your child's age unless you've chosen one in Settings. Fewer words on a few busy screens. Fix: This week counted a supplement given only on some days of the week as due every day."
+    },
+    {
+      "date": "2026-12-07",
+      "notes": "1.39.1 Temperatures can be changed or deleted: open the sick day (tap the temperature box on Today, or the unwell line in History) and tap Edit beside a reading. Delete asks for a second tap."
     }
   ]
 }

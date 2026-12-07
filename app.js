@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.39.0';
+export const APP_VERSION = '1.39.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -998,9 +998,9 @@ function reasonChips(sel, other) {
     <input class="input mt10" id="rs-other" maxlength="40" autocomplete="off" placeholder="Something else (optional)" value="${esc(other || '')}">`;
 }
 function pickReasons(b, sel) { const r = Array.from(sel); const o = $('#rs-other', b).value.trim(); if (o) r.push(`o:${o.slice(0, 40)}`); return r; }
-async function saveTemp(value, time, note, date = today()) {
+async function saveTemp(value, time, note, date = today(), edit = null) {
   const now = Date.now();
-  await saveActivity({ id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'temp', value: String(value), date, time, tod: todOf(time), title: '', notes: note || '', sev: 0, src: 'parent', srcName: S.myName || 'Me' });
+  await saveActivity({ id: edit ? edit.id : Sync.randomId(12), createdAt: edit ? edit.createdAt || now : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'temp', value: String(value), date, time, tod: todOf(time), title: '', notes: note || '', sev: 0, src: 'parent', srcName: S.myName || 'Me' });
 }
 async function markSick(date, reasons, replace) {
   const id = `sick${date.replace(/-/g, '')}`; const cur = S.entries.get(id); const now = Date.now();
@@ -1009,12 +1009,17 @@ async function markSick(date, reasons, replace) {
   await saveActivity({ id, createdAt: cur && cur.createdAt ? cur.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'sickday', reasons: rs, date, time: '', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me' });
 }
 function afterSick() { renderSickStrip(); renderMedsCard(); renderBreakdownCard(); renderOutlook(); renderToday(); if (S.tab === 'history') renderHistory(); }
-function openTempSheet() {
-  openSheet('Temperature', `<div class="field two"><div><label class="label" for="tp-v">Temperature (°C)</label><input class="input" id="tp-v" type="number" inputmode="decimal" step="0.1" min="34" max="43" placeholder="e.g. 38.2"></div><div><label class="label" for="tp-t">Time</label><input class="input" id="tp-t" type="time" value="${nowHHMM()}"></div></div>
+function openTempSheet(edit) {
+  // edit: an existing temperature entry to change or delete
+  openSheet(edit ? 'Edit temperature' : 'Temperature', `<div class="field two"><div><label class="label" for="tp-v">Temperature (°C)</label><input class="input" id="tp-v" type="number" inputmode="decimal" step="0.1" min="34" max="43" placeholder="e.g. 38.2"></div><div><label class="label" for="tp-t">Time</label><input class="input" id="tp-t" type="time" value="${nowHHMM()}"></div></div>
     <div class="field"><label class="label" for="tp-n">Note (optional)</label><input class="input" id="tp-n" maxlength="120" autocomplete="off" placeholder="e.g. ear thermometer, after a dose"></div>
-    <button type="button" class="btn primary block" data-act="tp-save">Save</button>`, { onMount: (b) => {
-    setTimeout(() => { const v = $('#tp-v', b); if (v) v.focus(); }, 80);
-    b.onclick = async (ev) => { if (!ev.target.closest('[data-act="tp-save"]')) return; const v = parseFloat($('#tp-v', b).value); if (!(v >= 34 && v <= 43)) { toast('Enter a temperature between 34 and 43 °C'); return; } await saveTemp(v.toFixed(1), $('#tp-t', b).value || nowHHMM(), $('#tp-n', b).value.trim()); closeSheet(); afterSick(); toast('Temperature saved'); };
+    <button type="button" class="btn primary block" data-act="tp-save">Save</button>${edit ? '<button type="button" class="btn ghost block mt10" data-act="tp-del">Delete this temperature</button>' : ''}`, { onMount: (b) => {
+    if (edit) { $('#tp-v', b).value = edit.value; if ($('#tp-t', b)) $('#tp-t', b).value = edit.time; $('#tp-n', b).value = edit.notes || ''; }
+    else setTimeout(() => { const v = $('#tp-v', b); if (v) v.focus(); }, 80);
+    b.onclick = async (ev) => {
+      const del = ev.target.closest('[data-act="tp-del"]');
+      if (edit && del) { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await deleteActivity({ id: edit.id }); closeSheet(); afterSick(); toast(`Deleted ${edit.value}°`); openSickDay(edit.date); return; }
+      if (!ev.target.closest('[data-act="tp-save"]')) return; const v = parseFloat($('#tp-v', b).value); if (!(v >= 34 && v <= 43)) { toast('Enter a temperature between 34 and 43 °C'); return; } await saveTemp(v.toFixed(1), $('#tp-t', b).value || nowHHMM(), $('#tp-n', b).value.trim(), edit ? edit.date : today(), edit); closeSheet(); afterSick(); toast('Temperature saved'); if (edit) openSickDay(edit.date); };
   } });
 }
 function openPrnSheet(id) {
@@ -1058,17 +1063,17 @@ function sickDayHTML(date) {
   const reasons = Array.from(unwellDays(allE()).get(date) || []);
   const rs = tempReadings(allE()).filter((r) => r.date === date);
   const plans = medPlans(); const ds = medDoses().filter((d) => d.date === date && d.status !== 'missed' && plans[d.planId] && isPrn(plans[d.planId])).sort((a, b) => doseMs(a) - doseMs(b));
-  const rows = [...rs.map((r) => ({ ms: r.ms, t: `${r.value}°` })), ...ds.map((d) => ({ ms: doseMs(d), t: `${plans[d.planId].name} given` }))].sort((a, b) => a.ms - b.ms);
+  const rows = [...rs.map((r) => { const e = S.entries.get(r.id); return { ms: r.ms, t: `${r.value}°${e && e.notes ? ` · ${e.notes}` : ''}`, id: e && e.cat === 'temp' ? r.id : '' }; }), ...ds.map((d) => ({ ms: doseMs(d), t: `${plans[d.planId].name} given` }))].sort((a, b) => a.ms - b.ms);
   const end = date === today() ? Date.now() : atMs(date, '23:59');
   const ids = Array.from(new Set(ds.map((d) => d.planId)));
   const marks = ds.map((d) => ({ ms: doseMs(d), gapH: plans[d.planId].gapH, letter: plans[d.planId].name.slice(0, 1).toUpperCase(), c: DOSE_COLS[ids.indexOf(d.planId) % 4] }));
   return `${reasons.length ? `<p><b>Unwell:</b> ${esc(reasons.map(reasonLabel).join(', '))}</p>` : ''}
     ${rs.length || ds.length ? `<div class="sick-box sick-box-lg"><div class="sc-head"><span class="sc-keys"><span class="sc-key"><i class="k-temp"></i>Temperature</span>${ids.map((id, i) => `<span class="sc-key"><i data-c="${DOSE_COLS[i % 4]}"></i>${esc(plans[id].name)}</span>`).join('')}</span></div>${sickChart(rs, marks, end, { height: 90 })}</div>` : ''}
-    ${rows.length ? `<ul class="bd-list">${rows.map((r) => `<li><span class="bd-time">${esc(fmtTime(hmFromMs(r.ms)))}</span><span class="bd-text">${esc(r.t)}</span></li>`).join('')}</ul>` : '<p class="hint">No temperatures or doses logged for this day.</p>'}`;
+    ${rows.length ? `<ul class="bd-list">${rows.map((r) => `<li><span class="bd-time">${esc(fmtTime(hmFromMs(r.ms)))}</span><span class="bd-text">${esc(r.t)}</span>${r.id ? `<button type="button" class="chip sm-chip" data-tedit="${esc(r.id)}">Edit</button>` : ''}</li>`).join('')}</ul>${rs.some((r) => (S.entries.get(r.id) || {}).cat === 'temp') ? '<p class="hint">Tap Edit to change or delete a temperature.</p>' : ''}` : '<p class="hint">No temperatures or doses logged for this day.</p>'}`;
 }
 function openSickDay(date) {
   openSheet(date === today() ? 'Sick day today' : `Sick day, ${fmtDayLong(date)}`, `${sickDayHTML(date)}${date === today() ? '<div class="actions mt10"><button type="button" class="btn primary" data-act="sd-temp">Add a temperature</button><button type="button" class="btn ghost" data-act="sd-why">What\'s going on</button></div>' : ''}`, { onMount: (b) => {
-    b.onclick = (ev) => { const a = ev.target.closest('[data-act]'); if (!a) return; if (a.dataset.act === 'sd-temp') openTempSheet(); else if (a.dataset.act === 'sd-why') openUnwellSheet(); };
+    b.onclick = (ev) => { const te = ev.target.closest('[data-tedit]'); if (te) { const e = S.entries.get(te.dataset.tedit); if (e) openTempSheet(e); return; } const a = ev.target.closest('[data-act]'); if (!a) return; if (a.dataset.act === 'sd-temp') openTempSheet(); else if (a.dataset.act === 'sd-why') openUnwellSheet(); };
   } });
 }
 function unwellInsightHTML() {

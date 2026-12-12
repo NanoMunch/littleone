@@ -1080,3 +1080,5 @@ html[data-mode="dark"]:not([data-skin="slick"]) .q-opt.first .q-em { background:
 /* sick day: each reading and dose is a tappable row */
 .sd-row { display: flex; align-items: baseline; gap: 10px; width: 100%; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .sd-row .bd-text { flex: 1; } .sd-go { color: var(--muted); }
+
+.day-flag.wake-miss { border-style: dashed; color: var(--muted); }

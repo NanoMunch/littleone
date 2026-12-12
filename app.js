@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.39.4';
+export const APP_VERSION = '1.39.5';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2227,7 +2227,7 @@ const TILE_STYLES = [['clean', 'Clean', 'Coloured icons'], ['mono', 'Minimal', '
 function displayCfg() {
   let d = {}; try { d = JSON.parse(localStorage.getItem('lo-display') || '{}') || {}; } catch { /* ignore */ }
   return { size: ['std', 'lg', 'xl'].includes(d.size) ? d.size : 'std', icons: d.icons === 'emoji' ? 'emoji' : 'line',
-    skin: SKINS.some(([k]) => k === d.skin) ? d.skin : 'slick', tiles: TILE_STYLES.some(([k]) => k === d.tiles) ? d.tiles : 'clean', dark: d.dark === 'on' || d.dark === 'off' ? d.dark : 'auto' };
+    skin: SKINS.some(([k]) => k === d.skin) ? d.skin : 'slick', tiles: TILE_STYLES.some(([k]) => k === d.tiles) ? d.tiles : 'clean', dark: d.dark === 'on' || d.dark === 'off' ? d.dark : 'auto', wakeNote: d.wakeNote === true };
 }
 function saveDisplay(d) { try { localStorage.setItem('lo-display', JSON.stringify(d)); } catch { /* ignore */ } }
 const darkMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -2249,6 +2249,7 @@ function displayFieldHTML() {
     <div class="field"><span class="label">Dark mode</span><div class="chips">${[['auto', 'Follow the phone'], ['off', 'Always light'], ['on', 'Always dark']].map(([k, l]) => `<button type="button" class="chip" data-ddark="${k}" aria-pressed="${d.dark === k}"${d.skin === 'night' ? ' disabled' : ''}>${l}</button>`).join('')}</div>${d.skin === 'night' ? '<p class="hint">Night is always dark.</p>' : ''}</div>
     <div class="field"><span class="label">Tiles</span><div class="chips">${TILE_STYLES.map(([k, l, h]) => `<button type="button" class="chip" data-dtiles="${k}" aria-pressed="${d.tiles === k}">${l}<span class="n">${h}</span></button>`).join('')}</div></div>
     <div class="field"><span class="label">Text and tile size</span><div class="chips">${[['std', 'Standard'], ['lg', 'Large'], ['xl', 'Extra large']].map(([k, l]) => `<button type="button" class="chip" data-dsize="${k}" aria-pressed="${d.size === k}">${l}</button>`).join('')}</div></div>
+    <div class="field"><span class="label">Notes just for me</span><label class="check"><input type="checkbox" data-dwake="1"${d.wakeNote ? ' checked' : ''}> In History, mark days with no wake-up logged</label><p class="hint">Only on this phone. Nobody else sees it, and it's never in a report.</p></div>
     <div class="field"><span class="label">Icons</span><div class="chips">${[['line', 'Line icons'], ['emoji', 'Colourful emoji']].map(([k, l]) => `<button type="button" class="chip" data-dicons="${k}" aria-pressed="${d.icons === k}">${l}</button>`).join('')}</div><p class="hint">Only on this phone.</p></div>`;
 }
 const SET_PAGES = [
@@ -2288,6 +2289,7 @@ function addSettingsJump(body) {
     const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]'); const dk = ev.target.closest('[data-dskin],[data-ddark],[data-dtiles]');
     if (r) { menu.hidden = true; Object.values(pages).forEach((p) => { p.hidden = p.dataset.page !== r.dataset.setpage; }); body.scrollTop = 0; $('#sheet-title').textContent = (SET_PAGES.find((x) => x[0] === r.dataset.setpage) || [])[1] || 'Settings'; }
     else if (bk) { menu.hidden = false; Object.values(pages).forEach((p) => { p.hidden = true; }); body.scrollTop = 0; $('#sheet-title').textContent = 'Settings'; }
+    else if (ev.target.closest('[data-dwake]')) { const d = displayCfg(); d.wakeNote = ev.target.closest('[data-dwake]').checked; saveDisplay(d); if (S.tab === 'history') renderHistory(); toast(d.wakeNote ? 'History will mark days with no wake-up' : 'Wake-up notes off'); }
     else if (ds || di || dk) {
       const d = displayCfg(); if (ds) d.size = ds.dataset.dsize; if (di) d.icons = di.dataset.dicons;
       if (dk) { if (dk.dataset.dskin) d.skin = dk.dataset.dskin; if (dk.dataset.ddark) d.dark = dk.dataset.ddark; if (dk.dataset.dtiles) d.tiles = dk.dataset.dtiles; }
@@ -3333,6 +3335,7 @@ function entryCardHTML(e, nightByWake, grp) {
 function renderHistory() {
   S.uwDays = unwellDays(allE());
   const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries()]);
+  const wakeNoteOn = !isHelper() && displayCfg().wakeNote;
   const counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
   const fr = $('#filter-row');
   fr.innerHTML = `<button type="button" class="chip" data-filter="all" aria-pressed="${S.hist.cat === 'all'}">All <span class="n">${all.length}</span></button>`
@@ -3365,7 +3368,8 @@ function renderHistory() {
   days.forEach(({ date, list: dayList }) => {
     const uw = S.uwDays && S.uwDays.get(date); const uwFlag = uw ? ` <button type="button" class="day-flag uw-flag" data-sick-day="${date}">Unwell${uw.size ? `: ${esc(Array.from(uw).slice(0, 2).map(reasonLabel).join(', '))}` : ''}</button>` : '';
     const flag = (flagDays.has(date) ? ` <button type="button" class="day-flag${flagDays.get(date) ? ' over' : ''}" data-check-day="${date}">⚠ Supplement check</button>` : '') + (dayList.some((e) => e._sk) ? '' : uwFlag);
-    html += `<h3 class="day-head">${date === t ? 'Today' : date === y ? 'Yesterday' : esc(fmtDayLong(date))}${flag} <button type="button" class="day-flag bd-btn" data-bd-day="${date}">Day breakdown</button></h3>${date <= t ? attendDay(schoolCfg(), date, attEntry).map((r) => `<button type="button" class="att-line${r.absent ? ' absent' : ''}" data-att="${date}|${r.place.id}">${esc(attendText(r))}</button>`).join('') : ''}`;
+    const noWake = wakeNoteOn && (date < t || new Date().getHours() >= 11) && !allEntries().some((e) => e && !e.deleted && e.cat === 'sleep' && e.sleep === 'wake' && e.date === date);
+    html += `<h3 class="day-head">${date === t ? 'Today' : date === y ? 'Yesterday' : esc(fmtDayLong(date))}${flag}${noWake ? ` <button type="button" class="day-flag wake-miss" data-wake-day="${date}">No wake-up logged · Add</button>` : ''} <button type="button" class="day-flag bd-btn" data-bd-day="${date}">Day breakdown</button></h3>${date <= t ? attendDay(schoolCfg(), date, attEntry).map((r) => `<button type="button" class="att-line${r.absent ? ' absent' : ''}" data-att="${date}|${r.place.id}">${esc(attendText(r))}</button>`).join('') : ''}`;
     groupDay(dayList).forEach((g) => { html += g.items.length > 1 ? groupHTML(g, nightByWake) : entryCardHTML(g.items[0], nightByWake); });
   });
   if (list.length > S.hist.limit) html += `<button type="button" class="btn ghost more-btn" data-more>Show ${Math.min(60, list.length - S.hist.limit)} more</button>`;
@@ -3375,6 +3379,7 @@ function renderHistory() {
     const sd = ev.target.closest('[data-sick-day]'); if (sd) { openSickDay(sd.dataset.sickDay); return; }
     const at = ev.target.closest('[data-att]'); if (at) { const [d, pl] = at.dataset.att.split('|'); openAttendSheet(d, pl); return; }
     const bd = ev.target.closest('[data-bd-day]'); if (bd) { openDayBreakdown(bd.dataset.bdDay); return; }
+    const wk = ev.target.closest('[data-wake-day]'); if (wk) { const d = wk.dataset.wakeDay; openLogFor('sleep'); setTimeout(() => { const f = $('#log-form'); const di = $('[data-f="date"]', f); if (di) { di.value = d; di.dispatchEvent(new Event('change', { bubbles: true })); } const kb = $('[data-kind="wake"]', f); if (kb && kb.getAttribute('aria-pressed') !== 'true') kb.click(); }, 60); return; }
     if (ev.target.closest('[data-more]')) { S.hist.limit += 60; renderHistory(); return; }
     if (ev.target.closest('[data-earlier]')) { S.hist.days = S.hist.days <= 1 ? 10 : S.hist.days + 7; renderHistory(); return; }
     const dc = ev.target.closest('[data-check-day]'); if (dc) { openDayCheck(dc.dataset.checkDay); return; }

@@ -1,5 +1,5 @@
 {
-  "version": "1.39.4",
+  "version": "1.39.5",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -224,6 +224,10 @@
     {
       "date": "2026-12-07",
       "notes": "1.39.4 As-needed doses record how much was actually given. Giving a dose has an Amount given box (filled in from the usual dose, change it if they had less or more), and editing a dose lets you change the amount as well as the time. The amount shows in the sick day, History and the report."
+    },
+    {
+      "date": "2026-12-12",
+      "notes": "1.39.5 Notes just for me: in Settings, You and display, switch on In History, mark days with no wake-up logged. Those days get a small No wake-up logged · Add note in History; tapping it opens Woke up for that day. It's only on the phone where you switch it on, nobody else sees it, and it never goes in a report."
     }
   ]
 }

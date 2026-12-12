@@ -89,15 +89,15 @@ export async function buildPdf(data, h) {
   // ---------- header ----------
   try { const ic = await fetchB64('icons/icon-192.png'); doc.addImage(`data:image/png;base64,${ic}`, 'PNG', W - MR - 13, MT - 3, 13, 13); } catch (e) { /* no icon */ }
   font('sans', 'bold', 10, C.terra); doc.text('Little One', ML, y, { baseline: 'top' }); y += 7;
-  font('serif', 'normal', 24, C.deep); doc.text('Health and wellbeing report', ML, y, { baseline: 'top' }); y += 11.5;
+  font('serif', 'normal', 24, C.deep); doc.text(clean(data.single && data.singleLabel ? `${data.singleLabel} report` : 'Health and wellbeing report'), ML, y, { baseline: 'top' }); y += 11.5;
   if (clean(data.child)) { font('serif', 'italic', 13, C.muted); doc.text(clean(`For ${data.child}`), ML, y, { baseline: 'top' }); y += 8; }
   y += 1;
   const metaRows = [
     ...(data.purpose ? [['Prepared for', data.purpose]] : []),
     ['Period', data.period],
     ['Areas', data.areas],
-    ['Seen or reported by', data.sources],
-    ['Concern level', data.levels],
+    ...(data.sources !== 'Everyone' ? [['Seen or reported by', data.sources]] : []),
+    ...(data.levels !== 'All levels' ? [['Concern level', data.levels]] : []),
     ['Prepared', `${shortDate(data.created)}${data.author ? ` by ${data.author}` : ''}`],
   ];
   for (const [k, v] of metaRows) {
@@ -112,7 +112,7 @@ export async function buildPdf(data, h) {
 
   // ---------- summary ----------
   const st = data.stats;
-  if (data.opts.summary && (data.sleepSrc || data.entries).length) {
+  if (data.opts.summary && !data.single && (data.sleepSrc || data.entries).length) {
     h2('Summary');
     const bw = (CW - 8) / 3; const bh = 19;
     [[st.total, 'Entries'], [st.days, 'Days with entries'], [st.high, 'High concern']].forEach(([n, label], i) => {
@@ -166,40 +166,86 @@ export async function buildPdf(data, h) {
     y += 8;
   }
 
-  // ---------- overnight sleep ----------
+  // ---------- charts ----------
+  const clampTo = (v, a, b) => Math.max(a, Math.min(b, v));
+  const roll = (vals, k = 7) => vals.map((_, i) => { const w = vals.slice(Math.max(0, i - k + 1), i + 1).filter((v) => v != null); return w.length >= Math.min(3, i + 1) ? w.reduce((s, v) => s + v, 0) / w.length : null; });
+  const clk = (m) => h.fmtTime(`${String(Math.floor((((Math.round(m) % 1440) + 1440) % 1440) / 60)).padStart(2, '0')}:${String((((Math.round(m) % 1440) + 1440) % 1440) % 60).padStart(2, '0')}`);
+  const chart = ({ vals, kind, line, band, ymin, ymax, step, tfmt, dates, height = 38, colour = C.lav }) => {
+    const n = vals.length; if (!n) return;
+    ensure(height + 6);
+    const x0 = ML + 14; const cw = CW - 14; const top = y + 2; const bot = y + height - 6;
+    const py = (v) => top + (1 - (clampTo(v, ymin, ymax) - ymin) / (ymax - ymin)) * (bot - top);
+    if (band) { const a = py(band[1]); const b = py(band[0]); if (b > a) { doc.setFillColor(234, 243, 235); doc.rect(x0, a, cw, b - a, 'F'); } }
+    doc.setLineWidth(0.15); font('sans', 'normal', 7, C.muted);
+    for (let t = ymin; t <= ymax + 0.001; t += step) { doc.setDrawColor(...C.line); doc.line(x0, py(t), x0 + cw, py(t)); doc.text(tfmt(t), x0 - 2, py(t), { baseline: 'middle', align: 'right' }); }
+    const sw = cw / n;
+    doc.setFillColor(...colour);
+    if (kind === 'bar') { const bw = Math.max(0.5, Math.min(5, sw * 0.68)); vals.forEach((v, i) => { if (v == null) return; const yy = py(v); doc.rect(x0 + i * sw + (sw - bw) / 2, yy, bw, Math.max(0.2, bot - yy), 'F'); }); }
+    else { const r = Math.min(0.95, Math.max(0.45, sw * 0.32)); vals.forEach((v, i) => { if (v != null) doc.circle(x0 + i * sw + sw / 2, py(v), r, 'F'); }); }
+    if (line) { doc.setDrawColor(...C.terra); doc.setLineWidth(0.5); let prev = null; line.forEach((v, i) => { if (v == null) { prev = null; return; } const pt = [x0 + i * sw + sw / 2, py(v)]; if (prev) doc.line(prev[0], prev[1], pt[0], pt[1]); prev = pt; }); }
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(x0, bot, x0 + cw, bot);
+    font('sans', 'normal', 7, C.muted);
+    const marks = n === 1 ? [0] : n < 3 ? [0, n - 1] : [0, Math.floor((n - 1) / 2), n - 1];
+    marks.forEach((i) => doc.text(shortDate(dates[i]), i === 0 ? x0 : i === n - 1 ? x0 + cw : x0 + i * sw + sw / 2, bot + 1.6, { baseline: 'top', align: i === 0 ? 'left' : i === n - 1 ? 'right' : 'center' }));
+    y += height;
+  };
+  const caption = (t) => { write(t, ML, CW, 'serif', 'italic', 8.5, C.muted, 1.4); y += 4; };
+  const tiles = (items) => {
+    const gap = 3; const bw = (CW - gap * (items.length - 1)) / items.length; const bh = 17; ensure(bh + 4);
+    items.forEach(([v, label], i) => { const x = ML + i * (bw + gap); doc.setFillColor(...C.warm); doc.roundedRect(x, y, bw, bh, 2.5, 2.5, 'F'); font('serif', 'normal', 14, C.terraInk); doc.text(clean(v), x + 4, y + 3, { baseline: 'top' }); font('sans', 'normal', 7.5, C.muted); doc.text(lines(label, bw - 6), x + 4, y + 10.6, { baseline: 'top' }); });
+    y += bh + 5;
+  };
+  const bullets = (arr) => { for (const t of arr) { font('sans', 'normal', 9.5, C.deep); const L = lines(t, CW - 5); const st2 = lh(9.5, 1.45); ensure(L.length * st2 + 1.5); doc.setFillColor(...C.terra); doc.circle(ML + 1.2, y + 1.9, 0.75, 'F'); L.forEach((ln, k) => doc.text(ln, ML + 5, y + k * st2, { baseline: 'top' })); y += L.length * st2 + 1.4; } y += 3; };
+
+  // ---------- sleep ----------
+  const sa = data.opts.sleep ? data.sleepA : null;
   const nights = data.opts.sleep ? h.sleepNights(data.sleepSrc || data.entries) : [];
-  if (nights.length) {
-    ensure(70);
-    h2('Overnight sleep');
-    const sm = h.sleepSummary(nights);
-    write(`Average ${h.fmtDur(sm.avg)} over ${sm.n} night${sm.n > 1 ? 's' : ''}. Usually asleep around ${h.fmtTime(sm.bed)} and awake around ${h.fmtTime(sm.wake)}. Woke during the night on ${sm.woke} of ${sm.n} nights${sm.awake ? `, about ${Math.round(sm.awake / Math.max(1, sm.woke))} min awake on those nights` : ''}. Time asleep excludes time awake in the night.`, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45);
+  if (sa) {
+    const sm = sa.sm;
+    h2('Sleep');
+    tiles([[h.fmtDur(Math.round(sm.avg)), 'Average sleep a night'], [h.fmtTime(sm.bed), 'Usually asleep'], [h.fmtTime(sm.wake), 'Usually awake'], [`${sm.woke} of ${sm.n}`, 'Nights with a wake-up']]);
+    write(`${sm.n} night${sm.n === 1 ? '' : 's'} logged with a bedtime and a wake-up. Time asleep leaves out time awake in the night${sm.woke && Math.round(sm.awake / sm.woke) > 0 ? ` (about ${Math.round(sm.awake / sm.woke)} min on nights they woke)` : ''}.`, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45);
     if (data.guide) write(`Guideline: ${data.guide.text} (Australia's 24-Hour Movement Guidelines).`, ML, CW, 'serif', 'italic', 9, C.muted, 1.45);
-    y += 3;
-    const shown = nights.slice(-31);
-    if (shown.length >= 3) {
-      const ch = 38; ensure(ch + 6);
-      const cx0 = ML; const cw = CW - 12; const top = y + 2; const bot = y + ch - 7;
-      const maxM = Math.max(780, ...shown.map((n) => n.mins + 30));
-      const py = (m) => top + (1 - m / maxM) * (bot - top);
-      if (data.guide) {
-        doc.setFillColor(234, 243, 235); doc.rect(cx0, py(data.guide.hi), cw, py(data.guide.lo) - py(data.guide.hi), 'F');
-        font('sans', 'normal', 7.5, C.muted);
-        doc.text(`${data.guide.hi / 60} h`, cx0 + cw + 2, py(data.guide.hi), { baseline: 'middle' });
-        doc.text(`${data.guide.lo / 60} h`, cx0 + cw + 2, py(data.guide.lo), { baseline: 'middle' });
-      }
-      doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(cx0, bot, cx0 + cw, bot);
-      const sw = cw / shown.length; const bw = Math.min(5, sw * 0.64);
-      doc.setFillColor(...C.lav);
-      shown.forEach((n, i) => { const x = cx0 + i * sw + (sw - bw) / 2; doc.rect(x, py(n.mins), bw, bot - py(n.mins), 'F'); });
-      const avgY = py(sm.avg); doc.setDrawColor(...C.terra); doc.setLineWidth(0.4); doc.line(cx0, avgY, cx0 + cw, avgY);
-      font('sans', 'normal', 7.5, C.muted);
-      doc.text(shortDate(shown[0].date), cx0, bot + 2, { baseline: 'top' });
-      doc.text(shortDate(shown[shown.length - 1].date), cx0 + cw, bot + 2, { baseline: 'top', align: 'right' });
-      y += ch + 1;
-      write(`Bars: hours asleep each night. Orange line: average${data.guide ? '. Shaded: guideline' : ''}.`, ML, CW, 'serif', 'italic', 8.5, C.muted, 1.4);
-      y += 3;
+    y += 4;
+    if (sa.change) {
+      h3('How it changed', 30);
+      write(`The first ${sa.change.k} nights (${shortDate(sa.change.a.from)} to ${shortDate(sa.change.a.to)}) compared with the last ${sa.change.k} (${shortDate(sa.change.b.from)} to ${shortDate(sa.change.b.to)}):`, ML, CW, 'sans', 'normal', 9, C.muted, 1.45); y += 1.5;
+      bullets(data.sleepChange || []);
     }
-    if (data.guide) { write(`Nights shorter than ${h.fmtDur(data.guide.lo)} are shown in red.`, ML, CW, 'serif', 'italic', 8.5, C.muted, 1.4); y += 2; }
+    const weekly = sa.pts.length > 120;
+    const vals = weekly ? sa.weekRows.map((w) => w.mins) : sa.pts.map((q) => q.mins); const dates = weekly ? sa.weekRows.map((w) => w.week) : sa.pts.map((q) => q.date);
+    const lo = Math.min(...vals, data.guide ? data.guide.lo : Infinity); const hi = Math.max(...vals, data.guide ? data.guide.hi : 0);
+    const ymin = Math.max(0, Math.floor((lo - 45) / 60) * 60); const ymax = Math.ceil((hi + 20) / 60) * 60;
+    h3(weekly ? 'Hours asleep, week by week' : 'Hours asleep each night', 50);
+    chart({ vals, kind: 'bar', line: weekly ? null : roll(vals), band: data.guide ? [data.guide.lo, data.guide.hi] : null, ymin, ymax, step: ymax - ymin > 360 ? 120 : 60, tfmt: (t) => `${t / 60} h`, dates });
+    caption(`${weekly ? 'Bars: average each week.' : 'Bars: each night. Orange line: average of the last 7 nights.'}${data.guide ? ' Shaded: guideline.' : ''}`);
+    const timeChart = (title, key, cap) => {
+      const v = weekly ? sa.weekRows.map((w) => w[key]) : sa.pts.map((q) => q[key]);
+      const a = Math.floor((Math.min(...v) - 15) / 30) * 30; const b = Math.ceil((Math.max(...v) + 15) / 30) * 30;
+      h3(title, 48);
+      chart({ vals: v, kind: 'dot', line: weekly ? v : roll(v), ymin: a, ymax: Math.max(b, a + 60), step: b - a > 180 ? 60 : 30, tfmt: clk, dates, height: 34, colour: C.sky });
+      caption(cap);
+    };
+    timeChart(weekly ? 'Bedtime, week by week' : 'Bedtime each night', 'bed', weekly ? 'Average time they fell asleep each week. Higher is later.' : 'Dots: when they fell asleep. Orange line: average of the last 7 nights. Higher is later.');
+    timeChart(weekly ? 'Wake time, week by week' : 'Wake time each night', 'wake', weekly ? 'Average wake time each week. Higher is later.' : 'Dots: when they woke for the day. Orange line: average of the last 7 nights. Higher is later.');
+    // week-by-week table
+    h3('Week by week', 24);
+    const wc = [ML, ML + 34, ML + 54, ML + 84, ML + 112, ML + 140];
+    const whead = () => { font('sans', 'bold', 8, C.muted); ['Week of', 'Nights', 'Asleep', 'Usually asleep', 'Usually awake', 'Woke in the night'].forEach((t, i) => doc.text(t, wc[i], y, { baseline: 'top' })); y += 4.6; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(ML, y - 0.8, W - MR, y - 0.8); };
+    whead();
+    for (const w of sa.weekRows) {
+      if (ensure(5.4)) whead();
+      font('sans', 'normal', 9, C.deep);
+      doc.text(shortDate(w.week), wc[0], y, { baseline: 'top' }); doc.text(String(w.n), wc[1], y, { baseline: 'top' });
+      font('sans', 'bold', 9, data.guide && w.mins < data.guide.lo ? C.alert : C.deep); doc.text(h.fmtDur(Math.round(w.mins)), wc[2], y, { baseline: 'top' });
+      font('sans', 'normal', 9, C.deep); doc.text(clk(w.bed), wc[3], y, { baseline: 'top' }); doc.text(clk(w.wake), wc[4], y, { baseline: 'top' });
+      doc.text(w.woke ? `${w.woke} night${w.woke === 1 ? '' : 's'}` : '-', wc[5], y, { baseline: 'top' });
+      y += 5.4;
+    }
+    y += 6;
+    if (data.opts.style === 'full' && nights.length) {
+      h3('Each night', 24);
+      if (data.guide) { write(`Nights shorter than ${h.fmtDur(data.guide.lo)} are shown in red.`, ML, CW, 'serif', 'italic', 8.5, C.muted, 1.4); y += 2; }
     const cols = [ML, ML + 46, ML + 76, ML + 106, ML + 140];
     ensure(12);
     font('sans', 'bold', 8, C.muted);
@@ -217,7 +263,30 @@ export async function buildPdf(data, h) {
       doc.text(n.wakings ? `${n.wakings}${n.awake ? ` (${Math.round(n.awake)} min)` : ''}` : '-', cols[4], y, { baseline: 'top' });
       y += 5.4;
     }
-    y += 8;
+      y += 6;
+    }
+    y += 4;
+  }
+
+  // ---------- other areas, as charts (Overview) ----------
+  for (const ar of data.areaCharts || []) {
+    ensure(62); h2(ar.label);
+    write(ar.text, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45); y += 2;
+    if (ar.chart) {
+      const mx = Math.max(1, ...ar.counts); const top2 = mx <= 4 ? mx : Math.ceil(mx / 2) * 2;
+      chart({ vals: ar.counts, kind: 'bar', ymin: 0, ymax: top2, step: top2 <= 4 ? 1 : top2 / 2, tfmt: (t) => String(Math.round(t)), dates: ar.weeks, height: 30, colour: C.terra });
+      caption('Bars: entries each week, by the Monday the week starts.');
+    } else y += 4;
+    if (ar.notable && ar.notable.length) {
+      h3('High concern', 14);
+      for (const nb of ar.notable) {
+        const L = lines(clean(nb.text), CW - 40); const st3 = lh(9.5, 1.42); ensure(L.length * st3 + 1.5);
+        font('sans', 'bold', 9, C.alert); doc.text(clean(`${shortDate(nb.date)}${nb.time ? ` ${nb.time}` : ''}`), ML, y, { baseline: 'top' });
+        font('sans', 'normal', 9.5, C.deep); L.forEach((ln, k) => doc.text(ln, ML + 40, y + k * st3, { baseline: 'top' }));
+        y += L.length * st3 + 1.4;
+      }
+      y += 4;
+    }
   }
 
   // ---------- more sections: sick days, medicines and supplements, eating, school and care, appointments ----------
@@ -239,7 +308,7 @@ export async function buildPdf(data, h) {
       }
       y += 2;
     }
-    if (sec.items) {
+    if (sec.items && !(sec.long && data.opts.style !== 'full')) {
       const lw = 36; const step = lh(9.5, 1.42);
       for (const it of sec.items) {
         font('sans', 'normal', 9.5, C.deep); const L = lines(it.text, CW - lw);
@@ -318,7 +387,7 @@ export async function buildPdf(data, h) {
   }
 
   // ---------- entries ----------
-  const nothingElse = !(data.sections || []).length && !nights.length;
+  const nothingElse = !(data.sections || []).length && !sa && !(data.areaCharts || []).length;
   if (data.entries.length || nothingElse) h2(data.entries.length < (data.sleepSrc || data.entries).length ? `Other log entries (${data.entries.length})` : `Log entries (${data.entries.length})`);
   const flaggedLab = (e) => Array.isArray(e.results) && e.results.some((r) => /low|high/.test(h.labFlag(r)));
   const sevColor = (e) => (e.cat === 'win' ? C.terra : e.cat === 'sleep' && !e.sev ? C.lav : !e.sev && !h.noConcern({ cat: e.cat, sev: 1 }) ? [232, 197, 168] : e.cat === 'bloodtest' ? (flaggedLab(e) ? C.alert : C.sage) : e.cat === 'supplement' ? C.sky : e.sev === 3 ? C.alert : e.sev === 2 ? C.gold : C.sage);

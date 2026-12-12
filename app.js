@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.39.6';
+export const APP_VERSION = '1.40.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -3880,8 +3880,62 @@ function defaultExport() {
     range: '30', from: addDays(today(), -29), to: today(),
     cats: new Set(CATS.map((c) => c.k)), srcs: new Set(SOURCES.map((s) => s.k)), sevs: new Set([1, 2, 3]),
     summary: true, notes: true, by: true, labs: true, sleep: true, order: 'date',
-    sick: true, meds: true, eat: true, school: true, appts: true,
+    sick: true, meds: true, eat: true, school: true, appts: true, style: 'overview',
   };
+}
+// ---- Report analysis shared by the PDF and the text copy.
+const minOf = (t, wrap) => { const [hh, mm] = String(t).split(':').map(Number); const v = hh * 60 + mm; return wrap && v < 720 ? v + 1440 : v; };
+const clockOf = (m) => { const v = ((Math.round(m) % 1440) + 1440) % 1440; return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`; };
+const weekStartOf = (d) => { const [y, mo, dd] = d.split('-').map(Number); const dt = new Date(y, mo - 1, dd); const off = (dt.getDay() + 6) % 7; return addDays(d, -off); };
+// Sleep over the period: per-night values for charts, a week-by-week table, and how the start compares with the end.
+function sleepAnalysis(nights) {
+  if (!nights.length) return null;
+  const sm = sleepSummary(nights);
+  const pts = nights.map((n) => ({ date: n.date, mins: n.mins, bed: minOf(n.bed, true), wake: minOf(n.wake, false), wakings: n.wakings }));
+  const weeks = []; const byW = new Map();
+  pts.forEach((p) => { const w = weekStartOf(p.date); if (!byW.has(w)) { byW.set(w, []); weeks.push(w); } byW.get(w).push(p); });
+  const avg = (xs) => xs.reduce((s, v) => s + v, 0) / xs.length;
+  const weekRows = weeks.map((w) => { const ps = byW.get(w); return { week: w, n: ps.length, mins: avg(ps.map((p) => p.mins)), bed: avg(ps.map((p) => p.bed)), wake: avg(ps.map((p) => p.wake)), wakings: ps.reduce((s, p) => s + p.wakings, 0), woke: ps.filter((p) => p.wakings).length }; });
+  let change = null; const k = pts.length >= 28 ? 14 : pts.length >= 10 ? Math.floor(pts.length / 2) : 0;
+  if (k) {
+    const A = pts.slice(0, k); const B = pts.slice(-k);
+    const s = (ps) => ({ mins: avg(ps.map((p) => p.mins)), bed: avg(ps.map((p) => p.bed)), wake: avg(ps.map((p) => p.wake)), woke: ps.filter((p) => p.wakings).length, from: ps[0].date, to: ps[ps.length - 1].date });
+    change = { k, a: s(A), b: s(B) };
+  }
+  return { sm, pts, weekRows, change };
+}
+function changeLines(c) {
+  if (!c) return [];
+  const d = (m) => Math.round(m);
+  const dur = (m) => { const v = d(m); return v === 0 ? 'no change' : `${fmtDur(Math.abs(v))} ${v > 0 ? 'more' : 'less'}`; };
+  const clk = (m) => { const v = d(m); return Math.abs(v) < 5 ? 'about the same' : `${fmtDur(Math.abs(v))} ${v > 0 ? 'later' : 'earlier'}`; };
+  return [
+    `Sleep: ${fmtDur(d(c.a.mins))} → ${fmtDur(d(c.b.mins))} a night (${dur(c.b.mins - c.a.mins)})`,
+    `Asleep: ${fmtTime(clockOf(c.a.bed))} → ${fmtTime(clockOf(c.b.bed))} (${clk(c.b.bed - c.a.bed)})`,
+    `Woke up: ${fmtTime(clockOf(c.a.wake))} → ${fmtTime(clockOf(c.b.wake))} (${clk(c.b.wake - c.a.wake)})`,
+    `Nights with a wake-up: ${c.a.woke} of ${c.k} → ${c.b.woke} of ${c.k}`,
+  ];
+}
+// Each chosen area (other than sleep) as counts per week, for the Overview report.
+function areaAnalysis(list, from, to, skip) {
+  const by = new Map(); list.forEach((e) => { if (skip.has(e.cat)) return; if (!by.has(e.cat)) by.set(e.cat, []); by.get(e.cat).push(e); });
+  const weeks = []; for (let w = weekStartOf(from); w <= to; w = addDays(w, 7)) weeks.push(w);
+  const TODS = ['Morning', 'Midday', 'Afternoon', 'Evening', 'Night', 'Overnight'];
+  return CATS.filter((c) => by.has(c.k)).map((c) => {
+    const es = by.get(c.k); const days = new Set(es.map((e) => e.date)).size;
+    const tod = {}; es.forEach((e) => { tod[e.tod] = (tod[e.tod] || 0) + 1; });
+    const top = TODS.filter((t) => tod[t]).sort((p, q) => tod[q] - tod[p])[0];
+    const sev = { 1: 0, 2: 0, 3: 0 }; es.forEach((e) => { if (!noConcern(e) && sev[e.sev] != null) sev[e.sev]++; });
+    const counts = weeks.map((w) => es.filter((e) => e.date >= w && e.date < addDays(w, 7)).length);
+    const half = Math.floor(weeks.length / 2);
+    const trend = weeks.length >= 4 ? [counts.slice(0, half).reduce((s, v) => s + v, 0) / half, counts.slice(-half).reduce((s, v) => s + v, 0) / half] : null;
+    const conc = [3, 2, 1].filter((n) => sev[n]).map((n) => `${sev[n]} ${SEV[n].toLowerCase()}`).join(', ');
+    const conc2 = conc ? ` Concern: ${conc}.` : '';
+    const tr = trend ? ` ${Math.round(trend[0] * half)} in the first ${half} weeks and ${Math.round(trend[1] * half)} in the last ${half}.` : '';
+    const text = `${es.length} ${es.length === 1 ? 'entry' : 'entries'} on ${days} day${days === 1 ? '' : 's'}${top ? `, most often in the ${top.toLowerCase()}` : ''}.${conc2}${tr}`;
+    const notable = es.filter((e) => !noConcern(e) && e.sev === 3).map((e) => ({ date: e.date, time: e.time ? fmtTime(e.time) : '', text: String(e.title || e.notes || '').replace(/\s+/g, ' ').trim().slice(0, 110) || c.label }));
+    return { k: c.k, label: c.label, text, weeks, counts, chart: es.length >= 3 && weeks.length >= 2, notable };
+  });
 }
 // ---- Report sections beyond the log entries: sick days, medicines and supplements, eating, school and care, appointments.
 // Each is { key, title, intro?, items?: [{ lead, text }], table?: { head, w, rows }, foot? }. Shared by the PDF and the text copy.
@@ -3928,7 +3982,7 @@ function reportSections(from, to, only) {
     });
     const lunches = E.filter((e) => e && !e.deleted && e.cat === 'lunch' && inR(e.date));
     const back = itemStats(lunches).filter((s) => s.n >= 2 && s.avg <= 50).sort((p, q) => p.avg - q.avg).slice(0, 4);
-    if (items.length) out.push({ key: 'eat', title: 'Eating', intro: `Meals or an eating level logged on ${logged} day${logged === 1 ? '' : 's'}. ${low ? `Low-eating days: ${low}.` : 'No low-eating days.'} Portions are rough: a little, about half, most or all.`, items, foot: back.length ? `Lunch boxes: often comes back ${back.map((s) => `${s.name} (about ${s.avg}% eaten)`).join(', ')}.` : '' });
+    if (items.length) out.push({ key: 'eat', long: true, title: 'Eating', intro: `Meals or an eating level logged on ${logged} day${logged === 1 ? '' : 's'}. ${low ? `Low-eating days: ${low}.` : 'No low-eating days.'} Portions are rough: a little, about half, most or all.`, items, foot: back.length ? `Lunch boxes: often comes back ${back.map((s) => `${s.name} (about ${s.avg}% eaten)`).join(', ')}.` : '' });
   }
   if (on('school')) {
     const sc = schoolCfg();
@@ -3968,7 +4022,7 @@ function renderExport() {
   const cc = {}; const sc = {}; const vc = {};
   inPeriod.forEach((e) => { cc[e.cat] = (cc[e.cat] || 0) + 1; sc[srcKey(e)] = (sc[srcKey(e)] || 0) + 1; if (!noConcern(e)) vc[e.sev || 1] = (vc[e.sev || 1] || 0) + 1; });
   const count = exportList().length;
-  EXTRA_SECTIONS.forEach(([k]) => { if (x[k] === undefined) x[k] = true; });
+  EXTRA_SECTIONS.forEach(([k]) => { if (x[k] === undefined) x[k] = true; }); if (!x.style) x.style = 'overview';
   const secAll = reportSections(p.from, p.to, null); const secOn = secAll.filter((s) => x[s.key] !== false);
   const hasSec = (k) => reportSections(p.from, p.to, k).length > 0;
   const ranges = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time'], ['custom', 'Choose dates']];
@@ -3980,6 +4034,11 @@ function renderExport() {
       <div class="group-head"><span class="label">Period</span></div>
       <div class="chips">${ranges.map(([k, l]) => `<button type="button" class="chip solid" data-range="${k}" aria-pressed="${x.range === k}">${l}</button>`).join('')}</div>
       ${x.range === 'custom' ? `<div class="row2 mt10"><div><label class="label" for="ex-from">From</label><input class="input" type="date" id="ex-from" data-date="from" max="${today()}" value="${esc(x.from)}"></div><div><label class="label" for="ex-to">To</label><input class="input" type="date" id="ex-to" data-date="to" max="${today()}" value="${esc(x.to)}"></div></div>` : `<p class="hint">${esc(fmtDateFull(p.from))} to ${esc(fmtDateFull(p.to))}</p>`}
+    </div>
+    <div class="group">
+      <div class="group-head"><span class="label">Report</span></div>
+      <div class="chips"><button type="button" class="chip solid" data-style="overview" aria-pressed="${x.style !== 'full'}">Overview: charts and summaries</button><button type="button" class="chip solid" data-style="full" aria-pressed="${x.style === 'full'}">Full: also every entry</button></div>
+      <p class="hint">${x.style === 'full' ? 'Lists every entry under the charts. Long periods make long reports.' : 'Charts, averages and how things changed, without listing every entry.'}</p>
     </div>
     <div class="group">
       <div class="group-head"><span class="label">Log areas</span><span class="mini-links"><button type="button" data-all="cats">All</button><button type="button" data-none="cats">None</button></span></div>
@@ -3996,7 +4055,7 @@ function renderExport() {
       <div class="check-list">${[1, 2, 3].map((n) => check('sevs', String(n), SEV[n], '', vc[n], x.sevs.has(n))).join('')}</div>
       <p class="hint">Entries without a concern level, like wins, are included whenever their area is ticked.</p>
     </div>
-    <div class="group">
+    <div class="group"${x.style === 'full' ? '' : ' hidden'}>
       <div class="group-head"><span class="label">Order entries</span></div>
       <div class="chips"><button type="button" class="chip solid" data-order="date" aria-pressed="${x.order === 'date'}">By date</button><button type="button" class="chip solid" data-order="area" aria-pressed="${x.order === 'area'}">Grouped by area</button></div>
     </div>
@@ -4004,10 +4063,9 @@ function renderExport() {
     <div class="group">
       <div class="group-head"><span class="label">Include</span></div>
       <div class="card pad-card">
-        ${toggle('summary', 'Summary and patterns', 'Counts by area, time of day and who saw it')}
-        ${toggle('notes', 'Notes', 'The full notes written for each entry')}
-        ${toggle('by', 'Who logged each entry')}
-        ${toggle('sleep', 'Overnight sleep table', 'One line a night: bedtime, wake time, hours and wakings. Plain sleep entries go here instead of one by one')}
+        ${toggle('summary', 'Summary and patterns', 'Counts by area and time of day, when more than one area is chosen')}
+        ${x.style === 'full' ? `${toggle('notes', 'Notes', 'The full notes written for each entry')}${toggle('by', 'Who logged each entry')}` : ''}
+        ${toggle('sleep', 'Sleep charts', 'Hours asleep, bedtime and wake time over the period, week by week, and how it changed')}
         ${toggle('labs', 'Blood test table and charts', 'Each test over time, with its normal range')}
       </div>
       <h4 class="eat-sub">Also include</h4>
@@ -4016,7 +4074,7 @@ function renderExport() {
       </div>
     </div>
     <div class="export-bar">
-      <p class="export-count">${count ? `${count} ${count === 1 ? 'entry' : 'entries'}` : 'No log entries'}${secOn.length ? `${count ? ', plus' : ', but'} ${secOn.map((s) => s.title.toLowerCase()).join(', ')}` : ''}</p>
+      <p class="export-count">${count ? (x.style === 'full' ? `${count} ${count === 1 ? 'entry' : 'entries'} listed` : `Charts from ${count} ${count === 1 ? 'entry' : 'entries'}`) : 'No log entries'}${secOn.length ? `${count ? ', plus' : ', but'} ${secOn.map((s) => s.title.toLowerCase()).join(', ')}` : ''}</p>
       <button type="button" class="btn primary block" data-act="make-pdf" ${count || secOn.length ? '' : 'disabled'}>Create PDF</button>
       <div id="pdf-ready"></div>
       <div class="center"><button type="button" class="linkish" data-act="copy-text" ${count || secOn.length ? '' : 'disabled'}>Copy as text instead</button></div>
@@ -4029,6 +4087,7 @@ function renderExport() {
     if (b.dataset.act === 'all-areas') { S.expAllAreas = !S.expAllAreas; renderExport(); return; }
     if (b.dataset.range) { x.range = b.dataset.range; x.note = ''; S.lastPdf = null; renderExport(); }
     else if (b.dataset.order) { x.order = b.dataset.order; S.lastPdf = null; renderExport(); }
+    else if (b.dataset.style) { x.style = b.dataset.style; S.lastPdf = null; renderExport(); }
     else if (b.dataset.all) { const g = b.dataset.all; x[g] = new Set(g === 'cats' ? CATS.map((c) => c.k) : SOURCES.map((s) => s.k)); S.lastPdf = null; renderExport(); }
     else if (b.dataset.none) { x[b.dataset.none] = new Set(); S.lastPdf = null; renderExport(); }
     else if (b.dataset.act === 'make-pdf') await makePdf(b);
@@ -4066,19 +4125,26 @@ function reportData() {
   const x = S.exp; const p = exportPeriod();
   const list = sortEntries(exportList()).reverse();
   const rangeLabel = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', all: 'All entries', custom: 'Chosen dates' }[x.range];
+  const sleepA = x.sleep !== false ? sleepAnalysis(sleepNights(list)) : null;
+  const sections = reportSections(p.from, p.to);
+  const kinds = new Set(list.map((e) => e.cat));
   return {
     child: S.profile.childName || '', author: S.myName || '', created: today(),
     period: `${rangeLabel}: ${fmtDateFull(p.from)} to ${fmtDateFull(p.to)}`,
     areas: describeSet(x.cats, CATS.map((c) => c.k), (k) => CAT[k].label, 'All areas'),
     sources: describeSet(x.srcs, SOURCES.map((s) => s.k), (k) => SRC[k].label, 'Everyone'),
     levels: describeSet(x.sevs, [1, 2, 3], (k) => SEV[k], 'All levels'),
-    opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order },
+    opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order, style: x.style === 'full' ? 'full' : 'overview' },
+    // One log area chosen: no general summary page. Titled after it when nothing else is added.
+    from: p.from, to: p.to, single: kinds.size <= 1, singleLabel: kinds.size === 1 && !sections.length ? CAT[[...kinds][0]].label : '',
     guide: sleepGuide(),
     // With the overnight sleep table on, plain bedtimes, wake-ups and night wakings appear once, in that table,
     // instead of again as one entry each. Sleep entries with a note are still listed.
-    entries: x.sleep !== false ? list.filter((e) => !(e.cat === 'sleep' && SLEEP_KIND_KEYS.includes(e.sleep) && !String(e.notes || '').trim() && !String(e.title || '').trim())) : list,
+    entries: x.style !== 'full' ? [] : x.sleep !== false ? list.filter((e) => !(e.cat === 'sleep' && SLEEP_KIND_KEYS.includes(e.sleep) && !String(e.notes || '').trim() && !String(e.title || '').trim())) : list,
     sleepSrc: list, stats: computeStats(list), badge: null,
-    sections: reportSections(p.from, p.to), purpose: x.note || '',
+    sleepA, sleepChange: sleepA ? changeLines(sleepA.change) : [],
+    areaCharts: x.style !== 'full' ? areaAnalysis(list, p.from, p.to, new Set([...(x.sleep !== false ? ['sleep'] : []), ...(x.labs ? ['bloodtest'] : [])])) : [],
+    sections, purpose: x.note || '',
   };
 }
 
@@ -4100,27 +4166,30 @@ async function makePdf(btn) {
 function reportText() {
   const d = reportData();
   const L = [];
-  L.push('Little One: health and wellbeing report');
+  L.push(`Little One: ${d.singleLabel ? `${d.singleLabel.toLowerCase()} report` : 'health and wellbeing report'}`);
   if (d.child) L.push(`For ${d.child}`);
   if (d.purpose) L.push(d.purpose);
-  L.push(d.period, `Areas: ${d.areas}`, `Seen or reported by: ${d.sources}`, `Concern level: ${d.levels}`, '');
-  if (d.opts.summary) {
+  L.push(d.period, `Areas: ${d.areas}`, ...(d.sources !== 'Everyone' ? [`Seen or reported by: ${d.sources}`] : []), ...(d.levels !== 'All levels' ? [`Concern level: ${d.levels}`] : []), '');
+  if (d.opts.summary && !d.single) {
     L.push(`Summary: ${d.stats.total} entries over ${d.stats.days} days, ${d.stats.high} high concern.`);
     d.stats.patterns.forEach((p) => L.push(`- ${p.text.replace(/\*\*/g, '')}`));
     L.push('');
   }
-  const nights = d.opts.sleep ? sleepNights(d.entries) : [];
-  if (nights.length) {
-    const sm = sleepSummary(nights);
-    L.push(`Overnight sleep: ${fmtDur(sm.avg)} on average over ${sm.n} nights, asleep around ${fmtTime(sm.bed)}, awake around ${fmtTime(sm.wake)}.`);
-    nights.forEach((n) => L.push(`- Night of ${fmtDayShort(n.date)}: ${fmtTime(n.bed)} to ${fmtTime(n.wake)}, ${fmtDur(n.mins)} asleep${n.wakings ? `, ${wokeText(n)}` : ''}`));
+  const sa = d.sleepA;
+  if (sa) {
+    const sm = sa.sm;
+    L.push('SLEEP', `${fmtDur(sm.avg)} a night on average over ${sm.n} nights. Usually asleep around ${fmtTime(sm.bed)} and awake around ${fmtTime(sm.wake)}. Woke in the night on ${sm.woke} of ${sm.n} nights.`);
+    if (sa.change) { L.push(`How it changed (first ${sa.change.k} nights compared with the last ${sa.change.k}):`); changeLines(sa.change).forEach((l) => L.push(`- ${l}`)); }
+    L.push('Week by week:'); sa.weekRows.forEach((w) => L.push(`- Week of ${fmtDayShort(w.week)}: ${w.n} night${w.n === 1 ? '' : 's'}, ${fmtDur(Math.round(w.mins))} asleep, ${fmtTime(clockOf(w.bed))} to ${fmtTime(clockOf(w.wake))}${w.woke ? `, woke on ${w.woke}` : ''}`));
+    if (d.opts.style === 'full') sleepNights(d.sleepSrc).forEach((n) => L.push(`- Night of ${fmtDayShort(n.date)}: ${fmtTime(n.bed)} to ${fmtTime(n.wake)}, ${fmtDur(n.mins)} asleep${n.wakings ? `, ${wokeText(n)}` : ''}`));
     L.push('');
   }
+  (d.areaCharts || []).forEach((ar) => { L.push(ar.label.toUpperCase(), ar.text); (ar.notable || []).forEach((nb) => L.push(`- High concern, ${fmtDayShort(nb.date)}${nb.time ? ` ${nb.time}` : ''}: ${nb.text}`)); L.push(''); });
   (d.sections || []).forEach((s) => {
     L.push(s.title.toUpperCase());
     if (s.intro) L.push(s.intro);
     if (s.table) s.table.rows.forEach((r) => L.push(`- ${r.filter(Boolean).join(' · ')}`));
-    (s.items || []).forEach((it) => L.push(`- ${it.lead ? `${it.lead}: ` : ''}${it.text}`));
+    if (!(s.long && d.opts.style !== 'full')) (s.items || []).forEach((it) => L.push(`- ${it.lead ? `${it.lead}: ` : ''}${it.text}`));
     if (s.foot) L.push(s.foot);
     L.push('');
   });

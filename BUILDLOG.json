@@ -1,5 +1,5 @@
 {
-  "version": "1.39.5",
+  "version": "1.39.6",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -228,6 +228,10 @@
     {
       "date": "2026-12-12",
       "notes": "1.39.5 Notes just for me: in Settings, You and display, switch on In History, mark days with no wake-up logged. Those days get a small No wake-up logged · Add note in History; tapping it opens Woke up for that day. It's only on the phone where you switch it on, nobody else sees it, and it never goes in a report."
+    },
+    {
+      "date": "2026-12-12",
+      "notes": "1.39.6 Shorter sleep reports: with Overnight sleep table on, each night is one line (bedtime, wake time, hours, wakings) and plain sleep entries are no longer listed again one by one. Sleep entries with a note are still listed under Other log entries, without repeating the time."
     }
   ]
 }

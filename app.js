@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.39.5';
+export const APP_VERSION = '1.39.6';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -4007,7 +4007,7 @@ function renderExport() {
         ${toggle('summary', 'Summary and patterns', 'Counts by area, time of day and who saw it')}
         ${toggle('notes', 'Notes', 'The full notes written for each entry')}
         ${toggle('by', 'Who logged each entry')}
-        ${toggle('sleep', 'Overnight sleep table', 'Bedtime, wake time and hours slept each night')}
+        ${toggle('sleep', 'Overnight sleep table', 'One line a night: bedtime, wake time, hours and wakings. Plain sleep entries go here instead of one by one')}
         ${toggle('labs', 'Blood test table and charts', 'Each test over time, with its normal range')}
       </div>
       <h4 class="eat-sub">Also include</h4>
@@ -4074,7 +4074,10 @@ function reportData() {
     levels: describeSet(x.sevs, [1, 2, 3], (k) => SEV[k], 'All levels'),
     opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order },
     guide: sleepGuide(),
-    entries: list, stats: computeStats(list), badge: null,
+    // With the overnight sleep table on, plain bedtimes, wake-ups and night wakings appear once, in that table,
+    // instead of again as one entry each. Sleep entries with a note are still listed.
+    entries: x.sleep !== false ? list.filter((e) => !(e.cat === 'sleep' && SLEEP_KIND_KEYS.includes(e.sleep) && !String(e.notes || '').trim() && !String(e.title || '').trim())) : list,
+    sleepSrc: list, stats: computeStats(list), badge: null,
     sections: reportSections(p.from, p.to), purpose: x.note || '',
   };
 }

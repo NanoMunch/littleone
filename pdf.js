@@ -112,7 +112,7 @@ export async function buildPdf(data, h) {
 
   // ---------- summary ----------
   const st = data.stats;
-  if (data.opts.summary && data.entries.length) {
+  if (data.opts.summary && (data.sleepSrc || data.entries).length) {
     h2('Summary');
     const bw = (CW - 8) / 3; const bh = 19;
     [[st.total, 'Entries'], [st.days, 'Days with entries'], [st.high, 'High concern']].forEach(([n, label], i) => {
@@ -167,7 +167,7 @@ export async function buildPdf(data, h) {
   }
 
   // ---------- overnight sleep ----------
-  const nights = data.opts.sleep ? h.sleepNights(data.entries) : [];
+  const nights = data.opts.sleep ? h.sleepNights(data.sleepSrc || data.entries) : [];
   if (nights.length) {
     ensure(70);
     h2('Overnight sleep');
@@ -318,15 +318,17 @@ export async function buildPdf(data, h) {
   }
 
   // ---------- entries ----------
-  if (data.entries.length || !(data.sections || []).length) h2(`Log entries (${data.entries.length})`);
+  const nothingElse = !(data.sections || []).length && !nights.length;
+  if (data.entries.length || nothingElse) h2(data.entries.length < (data.sleepSrc || data.entries).length ? `Other log entries (${data.entries.length})` : `Log entries (${data.entries.length})`);
   const flaggedLab = (e) => Array.isArray(e.results) && e.results.some((r) => /low|high/.test(h.labFlag(r)));
   const sevColor = (e) => (e.cat === 'win' ? C.terra : e.cat === 'sleep' && !e.sev ? C.lav : !e.sev && !h.noConcern({ cat: e.cat, sev: 1 }) ? [232, 197, 168] : e.cat === 'bloodtest' ? (flaggedLab(e) ? C.alert : C.sage) : e.cat === 'supplement' ? C.sky : e.sev === 3 ? C.alert : e.sev === 2 ? C.gold : C.sage);
+  const SLEEPK = ['bed', 'wake', 'waking'];
   const block = (e, showDate, showArea) => {
     const x0 = ML + 4.5; const w = CW - 4.5;
     const cat = h.CAT[e.cat] || h.CAT.other;
     const metaBits = [
       showDate ? shortDate(e.date) : '',
-      e.time ? h.fmtTime(e.time) : e.tod,
+      e.cat === 'sleep' && SLEEPK.includes(e.sleep) ? '' : e.time ? h.fmtTime(e.time) : e.tod,
       showArea ? cat.label : '',
       h.noConcern(e) ? '' : `${h.SEV[e.sev] || 'Mild'} concern`,
       `Seen by ${h.srcLabel(e)}`,
@@ -374,7 +376,7 @@ export async function buildPdf(data, h) {
   };
 
   if (!data.entries.length) {
-    if (!(data.sections || []).length) write('No entries match the choices for this report.', ML, CW, 'serif', 'italic', 11, C.muted);
+    if (nothingElse) write('No entries match the choices for this report.', ML, CW, 'serif', 'italic', 11, C.muted);
   } else if (data.opts.order === 'area') {
     for (const k of Object.keys(h.CAT)) {
       const group = data.entries.filter((e) => (h.CAT[e.cat] ? e.cat : 'other') === k);

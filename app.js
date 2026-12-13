@@ -17,7 +17,7 @@ import { listedFor } from './meds-info.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.40.0';
+export const APP_VERSION = '1.41.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -586,7 +586,7 @@ function openWithSheet(cur, kind) {
     await saveActivity(e); closeSheet(); afterDayLog();
   };
 }
-function afterDayLog() { renderWithCard(); renderEatCard(); renderBreakdownCard(); renderOutlook(); if (S.tab === 'history') renderHistory(); }
+function afterDayLog() { renderWithCard(); renderEatCard(); renderBreakdownCard(); renderOutlook(); if (isSimple()) renderSimple(); if (S.tab === 'history') renderHistory(); }
 
 // Eating: one tap for the day, plus meals and snacks if wanted. Parents only.
 const mealsToday = () => mealsOf(allEntries(), today());
@@ -1430,9 +1430,164 @@ function openCardSheet(id) {
   openSheet(title, '<div id="tile-slot"></div>');
   $('#tile-slot').appendChild(el); S.sheetCard = id; renderToday();
 }
+// ---- Simple version. For a partner who'd rather not learn the whole app: their Today shows one short list of what
+// you'd like logged ("Please log today"), four big buttons and History. Set from any parent's phone by the name the
+// other person uses in the app; it reaches their phone through sync. Anything either of you logs ticks off by itself.
+const SIMPLE_ASKS = [['sleep', 'Wake-up and bedtime', ''], ['meds', 'Medicines and supplements', 'Each one due today'], ['lunch', 'Lunch', 'On school days'], ['day', 'How the day went', 'From 4pm'], ['meals', 'Every meal', 'Breakfast, lunch and dinner'], ['with', 'Time with people', 'Who they spent time with']];
+const SIMPLE_ASK_DEFAULT = { sleep: true, meds: true, lunch: true, day: true, meals: false, with: false };
+const SIMPLE_BTN_DEFAULT = ['ate', 'sleep', 'mood', 'cat:other'];
+export function cleanSimple(c) {
+  c = c && typeof c === 'object' ? c : {};
+  const seen = new Set(); const names = [];
+  (Array.isArray(c.names) ? c.names : []).forEach((n) => { const v = String(n || '').trim().slice(0, 40); const k = v.toLowerCase(); if (v && !seen.has(k)) { seen.add(k); names.push(v); } });
+  const asks = {}; SIMPLE_ASKS.forEach(([k]) => { asks[k] = c.asks && typeof c.asks[k] === 'boolean' ? c.asks[k] : SIMPLE_ASK_DEFAULT[k]; });
+  const btns = [...new Set((Array.isArray(c.buttons) ? c.buttons : SIMPLE_BTN_DEFAULT).filter((k) => typeof k === 'string' && k && k.length < 40))].slice(0, 4);
+  return { names: names.slice(0, 8), asks, buttons: btns.length ? btns : SIMPLE_BTN_DEFAULT.slice(), updatedAt: +c.updatedAt || 0 };
+}
+const simpleCfg = () => cleanSimple(S.profile && S.profile.simple);
+async function saveSimple(c) { S.profile = { ...S.profile, simple: cleanSimple({ ...c, updatedAt: Date.now() }), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const simpleListed = () => !isHelper() && !DEMO && !!String(S.myName || '').trim() && simpleCfg().names.some((n) => sameName(n, S.myName));
+const simpleOffHere = () => { try { return localStorage.getItem('lo-simple-off') === '1'; } catch { return false; } };
+export const isSimple = () => !isHelper() && ((simpleListed() && !simpleOffHere()) || !!S.simplePreview);
+function simpleCandidates() {
+  const out = []; const add = (n) => { n = String(n || '').trim(); if (n && !sameName(n, S.myName) && !out.some((x) => sameName(x, n))) out.push(n); };
+  simpleCfg().names.forEach(add);
+  Object.values(S.members || {}).sort((p, q) => (q.at || 0) - (p.at || 0)).forEach((m) => add(m && m.name));
+  peopleList(false).filter(([, x]) => x.role === 'parent').forEach(([, x]) => add(x.name));
+  return out;
+}
+function simpleBtnDefs() { const d = tileDefs(); if (d.sleep) d.sleep = { ...d.sleep, label: 'Sleep' }; if (d.meds) d.meds = { ...d.meds, short: 'Meds' }; if (d['cat:other']) d['cat:other'] = { ...d['cat:other'], label: 'Note', short: 'Note', em: '📝' }; delete d.timer; delete d.taps; delete d.ask; delete d.plans; return d; }
+const latest = (xs) => xs.slice().sort((p, q) => (p.time < q.time ? 1 : -1))[0];
+export function simpleItems(t = today(), nm = nowMin()) {
+  const c = simpleCfg(); const a = c.asks; const items = [];
+  const es = allEntries().filter((e) => e && !e.deleted && e.date === t);
+  const by = (e) => (e && e.by && !sameName(e.by, S.myName) ? ` · logged by ${e.by}` : '');
+  const meal = (from, to) => latest(es.filter((e) => e.cat === 'eat' && e.kind === 'meal' && e.time && hmMin(e.time) >= from && hmMin(e.time) < to));
+  if (a.sleep) {
+    const w = latest(es.filter((e) => e.cat === 'sleep' && e.sleep === 'wake' && e.time && hmMin(e.time) < 13 * 60));
+    items.push({ k: 'wake', at: 0, from: 0, em: '☀️', title: 'Woke up', sub: w ? `${fmtTime(w.time)}${by(w)}` : 'This morning', done: !!w, edit: w && w.id, btn: 'Log' });
+    const b = latest(es.filter((e) => e.cat === 'sleep' && e.sleep === 'bed' && e.time && hmMin(e.time) >= 15 * 60));
+    items.push({ k: 'bed', at: 19 * 60, from: 19 * 60, em: '🌙', title: 'Bedtime', sub: b ? `Asleep ${fmtTime(b.time)}${by(b)}` : 'Asleep tonight', done: !!b, edit: b && b.id, btn: 'Log' });
+  }
+  if (a.meds) {
+    const plans = Object.fromEntries(Object.entries(medPlans()).filter(([, p]) => activeOn(p, t)));
+    todayRows(plans, medDoses().filter((d) => d.date === t), t, nm).forEach((r) => {
+      const sub = r.status ? (r.status === 'missed' ? 'Marked as missed' : `Given${r.dose && r.dose.takenAt ? ` ${fmtTime(r.dose.takenAt)}` : ''}${by(r.dose)}`) : `${r.plan.dose ? `${r.plan.dose} · ` : ''}${fmtTime(r.slot)}`;
+      items.push({ k: `dose|${r.id}|${r.slot}`, at: hmMin(r.slot), from: hmMin(r.slot) - SOON_MIN, em: '💊', title: r.plan.name, sub, done: !!r.status, btn: 'Given' });
+    });
+  }
+  let lunchDone = false;
+  if (a.lunch) {
+    const sc = schoolCfg(); const att = isSchoolDay(sc, t) ? attendDay(sc, t, attEntry) : [];
+    if (isSchoolDay(sc, t) && !(att.length && att.every((r) => r.absent))) {
+      const boxes = breaksOn(sc, t).map((br) => lunchEntry(t, br.id)).filter((e) => e && cleanLunchItems(e.items).length);
+      if (boxes.length) { const done = boxes.every((e) => e.rated); items.push({ k: 'lunchbox', at: 15 * 60, from: 15 * 60, em: '🎒', title: 'Lunch box', sub: done ? 'Rated' : 'How much came back?', done, btn: 'Rate' }); }
+      else { const m = meal(10.5 * 60, 15 * 60); items.push({ k: 'meal|Lunch|660', at: 12.5 * 60, from: 11 * 60, em: '🍽', title: 'Lunch', sub: m ? `${PORTIONS[m.portion] || 'Logged'}${by(m)}` : 'How much did they eat?', done: !!m, edit: m && m.id, btn: 'Log' }); }
+      lunchDone = true;
+    }
+  }
+  if (a.meals) {
+    [['Breakfast', 0, 10.5 * 60, 7 * 60, 0], ['Lunch', 10.5 * 60, 15 * 60, 12.5 * 60, 11 * 60], ['Dinner', 15.5 * 60, 24 * 60, 17.5 * 60, 16.5 * 60]].forEach(([l, f, to, at, from]) => {
+      if (l === 'Lunch' && lunchDone) return;
+      const m = meal(f, to); items.push({ k: `meal|${l}|${at}`, at, from, em: '🍽', title: l, sub: m ? `${PORTIONS[m.portion] || 'Logged'}${by(m)}` : 'How much did they eat?', done: !!m, edit: m && m.id, btn: 'Log' });
+    });
+  }
+  if (a.with) { const w = latest(es.filter((e) => e.cat === 'with')); items.push({ k: 'with', at: 15 * 60, from: 0, em: '👥', title: 'Time with people', sub: w ? `${w.who || 'Logged'}${by(w)}` : 'Who they spent time with', done: !!w, edit: w && w.id, btn: 'Log' }); }
+  if (a.day) { const f = myDayfeel(t); items.push({ k: 'day', at: 16 * 60, from: 16 * 60, em: '🙂', title: 'How was the day?', sub: f && f.rating ? (DAYFEEL.find(([v]) => v === f.rating) || [])[2] || 'Logged' : 'One tap', done: !!(f && f.rating), btn: 'Log' }); }
+  return items.sort((p, q) => p.at - q.at).map((i) => ({ ...i, later: !i.done && nm < i.from, sub: !i.done && nm < i.from && i.from > 0 && !i.k.startsWith('dose|') ? `From ${fmtTime(mhm(i.from))}` : i.sub }));
+}
+export function renderSimple() {
+  const on = isSimple(); const r = document.documentElement; r.toggleAttribute('data-simple', on);
+  const box = $('#simple-card'); if (!box) return;
+  if (!on) { box.innerHTML = ''; return; }
+  if (['insights', 'time', 'export'].includes(S.tab)) switchTab('today');
+  const items = simpleItems(); const done = items.filter((i) => i.done).length; const all = items.length && done === items.length;
+  const d = simpleBtnDefs(); const btns = simpleCfg().buttons.filter((k) => d[k]);
+  const who = S.profile.childName || 'Their';
+  const row = (i) => `<div class="sl-row${i.done ? ' done' : ''}"><span class="sl-ic" aria-hidden="true">${i.em}</span>${i.done && i.edit ? `<button type="button" class="sl-t" data-sl="edit|${esc(i.edit)}">` : '<span class="sl-t">'}<b>${esc(i.title)}</b><small>${esc(i.sub)}</small>${i.done && i.edit ? '</button>' : '</span>'}${i.done ? '<span class="sl-tick">✓ Done</span>' : `<button type="button" class="sl-btn${i.later ? ' o' : ''}" data-sl="${esc(i.k)}">${esc(i.btn)}</button>`}</div>`;
+  box.innerHTML = `${S.simplePreview ? '<p class="sl-preview">Preview of the simple version. <button type="button" class="linkish" data-sl="unpreview">End preview</button></p>' : ''}
+    ${!items.length ? '' : all ? `<div class="card simple-done"><span class="sd-check" aria-hidden="true">✓</span><b>All logged for today</b><small>Thanks! ${esc(S.profile.childName ? `${S.profile.childName}'s` : 'The')} day is complete.</small><button type="button" class="linkish" data-sl="hist">See today in History</button></div>`
+      : `<div class="card simple-list"><div class="sl-head"><b>Please log today</b><small>${done} of ${items.length} done</small></div><div class="sl-prog" aria-hidden="true"><b></b></div>${items.map(row).join('')}</div>`}
+    <p class="sl-else">${items.length ? 'Something else happened?' : `Log something for ${esc(who === 'Their' ? 'today' : who)}`}</p>
+    <div class="simple-big">${btns.map((k) => `<button type="button" class="sb-btn tg-${groupOf(k)}" data-sl="tile|${esc(k)}"><span class="sb-ic" aria-hidden="true">${d[k].em}</span><span>${esc(d[k].short || d[k].label)}</span></button>`).join('')}</div>
+    ${S.simplePreview ? '' : '<p class="sl-foot">Simple version · <button type="button" class="linkish" data-sl="full">Use the full app</button></p>'}`;
+  const pb = $('.sl-prog b', box); if (pb) pb.style.setProperty('width', `${Math.round((done / Math.max(1, items.length)) * 100)}%`);
+  box.onclick = async (ev) => {
+    const b = ev.target.closest('[data-sl]'); if (!b) return; const [k, x, y] = b.dataset.sl.split('|');
+    if (k === 'tile') openTile(x);
+    else if (k === 'edit') openEntry(x);
+    else if (k === 'wake' || k === 'bed') openSimpleTime(k);
+    else if (k === 'dose') { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); } }); }
+    else if (k === 'lunchbox') openRateSheet(today());
+    else if (k === 'meal') openSimpleMeal(x);
+    else if (k === 'with') openWithSheet(null);
+    else if (k === 'day') openSimpleDay();
+    else if (k === 'hist') switchTab('history');
+    else if (k === 'full') { try { localStorage.setItem('lo-simple-off', '1'); } catch { /* ignore */ } renderToday(); renderTab(); toast('Full app on this phone. To go back: Settings, then Simple version.'); }
+    else if (k === 'unpreview') { S.simplePreview = false; renderToday(); renderTab(); }
+  };
+}
+function simpleOpts(opts, hi = -1) { return `<p class="hint">Tap one. It saves straight away.</p><div class="q-opts">${opts.map(([v, l, em], i) => `<button type="button" class="q-opt${i === hi ? ' first' : ''}" data-so="${esc(String(v))}">${em ? `<span class="q-em" aria-hidden="true">${em}</span>` : ''}<span><b>${esc(l)}</b></span></button>`).join('')}</div>`; }
+async function simpleSave(e) { S.entries.set(e.id, e); try { await putEntries([e]); } catch (err) { toast("Couldn't save on this phone: " + (err.message || err)); return false; } scheduleSync(); closeSheet(); renderDependent(); return true; }
+const simpleEntry = (x) => { const now = Date.now(); return { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: homeSrc(), srcName: S.myName || 'Me', title: '', notes: '', sev: 0, ...x }; };
+function openSimpleTime(kind) {
+  const draw = (pick) => `${simpleOpts([[0, 'Just now'], [10, '10 minutes ago'], [30, '30 minutes ago'], ['pick', 'Pick a time']], 0)}${pick ? `<div class="field mt10"><input class="input" type="time" id="so-time" value="${nowHHMM()}"></div><div class="actions"><button type="button" class="btn primary" data-so="save">Save</button></div>` : ''}`;
+  openSheet(kind === 'wake' ? 'Woke up' : 'Bedtime', draw(false), { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const o = ev.target.closest('[data-so]'); if (!o) return; const v = o.dataset.so;
+      if (v === 'pick') { b.innerHTML = draw(true); $('#so-time', b).focus(); return; }
+      const { date, time } = v === 'save' ? quickTime($('#so-time', b).value || nowHHMM()) : quickTime(+v);
+      const e = simpleEntry({ cat: 'sleep', sleep: kind, date, time, tod: todForTime(time) || currentTod() });
+      if (await simpleSave(e)) toastSaved(`${kind === 'wake' ? 'Woke up' : 'Asleep'} · ${fmtTime(time)}${kind === 'wake' ? sleptLine(e) : ''}`, e.id);
+    };
+  } });
+}
+function openSimpleMeal(label) {
+  openSheet(label, simpleOpts(Object.entries(PORTIONS).map(([k, l]) => [k, l])), { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const o = ev.target.closest('[data-so]'); if (!o) return; const time = nowHHMM();
+      const e = simpleEntry({ cat: 'eat', kind: 'meal', title: label, portion: o.dataset.so, foods: [], date: today(), time, tod: todForTime(time) || currentTod() });
+      if (await simpleSave(e)) { afterDayLog(); toastSaved(`${label} · ${PORTIONS[o.dataset.so]}`, e.id); }
+    };
+  } });
+}
+function openSimpleDay() {
+  openSheet('How was the day?', simpleOpts(DAYFEEL.map(([v, em, l]) => [v, l, em])), { onMount: (b) => {
+    b.onclick = async (ev) => { const o = ev.target.closest('[data-so]'); if (!o) return; closeSheet(); await setDayFeel(today(), +o.dataset.so); renderDependent(); toast('Saved how today went'); };
+  } });
+}
+function simpleFieldHTML() {
+  const c = simpleCfg(); const cands = simpleCandidates(); const d = simpleBtnDefs();
+  const keys = [...c.buttons.filter((k) => d[k]), ...['ate', 'sleep', 'mood', 'cat:other', 'meds', 'unwell', 'temp', 'with', 'played', 'cat:tantrum', 'cat:behaviour', 'cat:win', 'routine', 'lunch', 'screen'].filter((k) => d[k] && !c.buttons.includes(k))];
+  return `<p class="hint">For anyone who'd rather not learn the whole app. Their Today shows a short list of what you'd like logged, four big buttons and History. Anything either of you logs ticks off by itself.</p>
+    <h4 class="feel-sub">Who gets it</h4>
+    ${cands.length ? `<div class="chips">${cands.map((n) => `<button type="button" class="chip" data-simname="${esc(n)}" aria-pressed="${c.names.some((x) => sameName(x, n))}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <div class="sim-add"><input class="input" id="sim-name" maxlength="40" autocomplete="off" placeholder="Their name in the app"><button type="button" class="chip" data-simadd="1">Add</button></div>
+    <p class="hint">Use the name they entered on their phone. It switches on there the next time it syncs.</p>
+    <h4 class="feel-sub">What I'd like logged each day</h4>
+    ${SIMPLE_ASKS.map(([k, l, h]) => `<label class="check"><input type="checkbox" data-simask="${k}"${c.asks[k] ? ' checked' : ''}> <span>${esc(l)}${h ? ` <small class="muted">${esc(h)}</small>` : ''}</span></label>`).join('')}
+    <h4 class="feel-sub">Big buttons <small class="muted">(up to 4)</small></h4>
+    <div class="chips">${keys.map((k) => `<button type="button" class="chip" data-simbtn="${esc(k)}" aria-pressed="${c.buttons.includes(k)}">${d[k].em} ${esc(d[k].short || d[k].label)}</button>`).join('')}</div>
+    <div class="act-btns mt10"><button type="button" class="chip" data-simprev="1">Preview on this phone</button></div>
+    ${simpleListed() ? `<h4 class="feel-sub">This phone</h4><div class="chips"><button type="button" class="chip" data-simhere="on" aria-pressed="${!simpleOffHere()}">Simple version</button><button type="button" class="chip" data-simhere="off" aria-pressed="${simpleOffHere()}">Full app</button></div>` : ''}`;
+}
+async function simpleSettingsClick(ev, sec) {
+  const n = ev.target.closest('[data-simname]'); const add = ev.target.closest('[data-simadd]'); const ask = ev.target.closest('[data-simask]'); const bt = ev.target.closest('[data-simbtn]'); const here = ev.target.closest('[data-simhere]'); const prev = ev.target.closest('[data-simprev]');
+  if (!(n || add || ask || bt || here || prev)) return false;
+  const c = simpleCfg();
+  if (prev) { S.simplePreview = true; closeSheet(); switchTab('today'); renderToday(); renderTab(); window.scrollTo(0, 0); return true; }
+  if (here) { try { localStorage.setItem('lo-simple-off', here.dataset.simhere === 'off' ? '1' : '0'); } catch { /* ignore */ } }
+  else if (n) { const v = n.dataset.simname; c.names = c.names.some((x) => sameName(x, v)) ? c.names.filter((x) => !sameName(x, v)) : [...c.names, v]; await saveSimple(c); toast(c.names.some((x) => sameName(x, v)) ? `Simple version on for ${v}` : `Simple version off for ${v}`); }
+  else if (add) { const v = ($('#sim-name', sec) || {}).value.trim(); if (!v) { toast('Type the name they use in the app.'); return true; } if (sameName(v, S.myName)) { toast("That's your name. Use Preview to try it on this phone."); return true; } if (!c.names.some((x) => sameName(x, v))) c.names.push(v); await saveSimple(c); toast(`Simple version on for ${v}`); }
+  else if (ask) { c.asks[ask.dataset.simask] = !!ask.checked; await saveSimple(c); }
+  else if (bt) { const k = bt.dataset.simbtn; if (c.buttons.includes(k)) { if (c.buttons.length <= 1) { toast('Keep at least one button.'); return true; } c.buttons = c.buttons.filter((x) => x !== k); } else { if (c.buttons.length >= 4) { toast('Up to 4 buttons. Turn one off first.'); return true; } c.buttons.push(k); } await saveSimple(c); }
+  sec.innerHTML = simpleFieldHTML(); renderToday(); renderTab();
+  return true;
+}
 export function renderToday() {
   const panel = $('#tab-today'); if (!panel) return;
-  renderSickStrip(); renderLunchCard(); renderCareLine(); renderPrompts();
+  renderSimple(); renderSickStrip(); renderLunchCard(); renderCareLine(); renderPrompts();
   const now = $('#now'); const store = $('#card-store');
   NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (el.parentNode !== store) store.appendChild(el); });
   const rows = nowRows();
@@ -2256,6 +2411,7 @@ const SET_PAGES = [
   ['child', 'Your child', () => [S.profile.childName, S.profile.childBirth].filter(Boolean).join(' · ') || 'Name, age, sleep guide'],
   ['you', 'You and display', () => `${S.myName || 'Your name'} · ${(SKINS.find(([k]) => k === displayCfg().skin) || [])[1]} look · ${({ std: 'Standard', lg: 'Large', xl: 'Extra large' })[displayCfg().size]} size`],
   ['people', 'People and carers', () => `${peopleList(false).length} people`],
+  ['simple', 'Simple version', () => { const n = simpleCfg().names; return n.length ? `On for ${n.join(', ')}` : 'A simpler Today for your partner'; }],
   ['meds', 'Medicines and supplements', () => `${Object.values(medPlans()).filter((p) => !p.removed).length} in the plan`],
   ['routines', 'Routines and appointments', () => 'Bedtime routine, days ahead, appointments'],
   ['food', 'Food, school and care', () => `Food: ${({ off: 'off', simple: 'simple', detailed: 'detailed' })[foodCfg().mode]} · ${schoolCfg().places.length} place${schoolCfg().places.length === 1 ? '' : 's'}`],
@@ -2266,7 +2422,7 @@ const SET_PAGES = [
   ['privacy', 'Privacy, version and updates', () => `Version ${APP_VERSION}`],
 ];
 // The Settings menu in three groups.
-const SET_MENU = [['Your child and their week', ['child', 'meds', 'routines', 'food']], ['People and sharing', ['people', 'sync']], ['This app', ['you', 'track', 'demo', 'feedback', 'privacy']]];
+const SET_MENU = [['Your child and their week', ['child', 'meds', 'routines', 'food']], ['People and sharing', ['people', 'simple', 'sync']], ['This app', ['you', 'track', 'demo', 'feedback', 'privacy']]];
 const SEC_PAGE = [['Your child', 'child'], ['You', 'you'], ['Sync', 'sync'], ['Backup file', 'sync'], ['People who help', 'people'], ['Family members', 'people'], ['Medicines', 'meds'], ['Food', 'food'], ['Feedback', 'feedback'], ['Privacy', 'privacy']];
 function addSettingsJump(body) {
   const pages = {}; const order = [];
@@ -2276,6 +2432,7 @@ function addSettingsJump(body) {
   body.querySelectorAll('.set-section').forEach((sec) => { const h = sec.querySelector('h3'); const t = h ? h.textContent.trim() : ''; const m = SEC_PAGE.find(([p]) => t.startsWith(p)); const k = m ? m[1] : 'privacy'; if (h && (t === 'Your child' || t === 'You' || t === 'Privacy' || t === 'Feedback')) h.remove(); pageFor(k).appendChild(sec); });
   const you = pageFor('you'); const disp = document.createElement('div'); disp.className = 'set-section'; disp.innerHTML = displayFieldHTML(); you.appendChild(disp);
   const dm = document.createElement('div'); dm.className = 'set-section'; dm.innerHTML = demoFieldHTML(); pageFor('demo').appendChild(dm);
+  if (!isHelper()) { const sp = document.createElement('div'); sp.className = 'set-section sim-sec'; sp.innerHTML = simpleFieldHTML(); pageFor('simple').appendChild(sp); }
   if (!pages.routines) pageFor('routines');
   const menu = document.createElement('div'); menu.className = 'set-menu';
   const row = ([k, l, h]) => { let hint = ''; try { hint = h(); } catch { /* ignore */ } return `<button type="button" class="set-row" data-setpage="${k}"><span><b>${esc(l)}</b><small>${esc(hint)}</small></span><span aria-hidden="true">›</span></button>`; };
@@ -2285,6 +2442,7 @@ function addSettingsJump(body) {
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
     const dx = ev.target.closest('[data-demo]'); if (dx) { demoAction(dx.dataset.demo); return; }
+    const ssec = ev.target.closest('.sim-sec'); if (ssec) { simpleSettingsClick(ev, ssec); if (ev.target.closest('[data-simname],[data-simadd],[data-simbtn],[data-simhere],[data-simprev]')) return; }
     const r = ev.target.closest('[data-setpage]'); const bk = ev.target.closest('[data-setback]');
     const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]'); const dk = ev.target.closest('[data-dskin],[data-ddark],[data-dtiles]');
     if (r) { menu.hidden = true; Object.values(pages).forEach((p) => { p.hidden = p.dataset.page !== r.dataset.setpage; }); body.scrollTop = 0; $('#sheet-title').textContent = (SET_PAGES.find((x) => x[0] === r.dataset.setpage) || [])[1] || 'Settings'; }
@@ -2382,7 +2540,7 @@ function renderHeader() {
 }
 
 export function switchTab(tab) {
-  if (isHelper() && tab !== 'today' && tab !== 'log' && tab !== 'history') tab = 'today';
+  if ((isHelper() || isSimple()) && tab !== 'today' && tab !== 'log' && tab !== 'history') tab = 'today';
   if (tab !== 'time') clearInterval(careTick);
   if (tab === 'history' && S.tab !== 'history') S.hist.days = S.track.histAll ? 100000 : 1;
   S.tab = tab; document.documentElement.dataset.view = tab;
@@ -4364,12 +4522,13 @@ async function mergeRemote(payloads) {
       if (!l || newer(r, l)) { S.entries.set(r.id, r); put.push(r); changed++; }
     }
     if (p.profile && (p.profile.updatedAt || 0) > (S.profile.updatedAt || 0)) {
-      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home;
+      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple };
       S.profile = { childName: String(p.profile.childName || ''), updatedAt: p.profile.updatedAt };
       if (fam) S.profile.family = fam;
       if (ppl) S.profile.people = ppl;
       if (mds) S.profile.meds = mds;
       if (hm) S.profile.home = hm;
+      Object.entries(keep).forEach(([k, v]) => { if (v) S.profile[k] = v; });
       if (['3-5', '5-13', 'off'].includes(p.profile.sleepGuide)) S.profile.sleepGuide = p.profile.sleepGuide;
       if (AGE_GROUPS[p.profile.nrvAge]) S.profile.nrvAge = p.profile.nrvAge;
       if (p.profile.childSex === 'girl' || p.profile.childSex === 'boy') S.profile.childSex = p.profile.childSex;
@@ -4380,7 +4539,7 @@ async function mergeRemote(payloads) {
       const mm = mergePlans(S.profile.meds, p.profile.meds);
       if (JSON.stringify(mm) !== JSON.stringify(cleanPlans(S.profile.meds))) { S.profile = { ...S.profile, meds: mm }; await kvSet('profile', S.profile); changed++; }
     }
-    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool]]) {
+    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool], ['simple', cleanSimple]]) {
       if (p.profile && p.profile[k] && !isHelper() && (+p.profile[k].updatedAt || 0) > (+((S.profile[k] || {}).updatedAt) || 0)) { S.profile = { ...S.profile, [k]: cl(p.profile[k]) }; await kvSet('profile', S.profile); changed++; }
     }
     if (p.profile && p.profile.home && !isHelper()) {

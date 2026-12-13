@@ -1,5 +1,5 @@
 {
-  "version": "1.40.0",
+  "version": "1.41.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -232,11 +232,14 @@
     {
       "date": "2026-12-12",
       "notes": "1.39.6 Shorter sleep reports: with Overnight sleep table on, each night is one line (bedtime, wake time, hours, wakings) and plain sleep entries are no longer listed again one by one. Sleep entries with a note are still listed under Other log entries, without repeating the time."
-    }
-,
+    },
     {
       "date": "2026-12-12",
-      "version": "1.40.0",
-      "notes": "Reports: new Overview style (the default) with charts and summaries instead of listing every entry. Sleep: average, usual bedtime and wake time, how it changed (first nights compared with the last), charts of hours asleep, bedtime and wake time with a 7-night average (week by week for long periods), and a week-by-week table. Other areas: a short summary, entries each week and any high-concern entries. Eating shows its summary only. Full style still lists every entry and each night. A report about one area skips the general summary page and is titled after that area."
-    }  ]
+      "notes": "1.40.0 Reports: new Overview style (the default) with charts and summaries instead of listing every entry. Sleep: average, usual bedtime and wake time, how it changed (first nights compared with the last), charts of hours asleep, bedtime and wake time with a 7-night average (week by week for long periods), and a week-by-week table. Other areas: a short summary, entries each week and any high-concern entries. Eating shows its summary only. Full style still lists every entry and each night. A report about one area skips the general summary page and is titled after that area."
+    },
+    {
+      "date": "2026-12-13",
+      "notes": "1.41.0 Simple version for a partner: Today shows one short 'Please log today' list (wake-up and bedtime, medicines due, lunch on school days, how the day went; every meal and time with people optional), four big buttons and History. One tap per item, Undo, progress, and 'All logged for today' when done. Items logged by anyone tick off. Set in Settings, Simple version, by the name they use in the app; it reaches their phone through sync. Preview on your own phone; they can switch to the full app and back. Sync now keeps the newer food, school and simple settings when the whole profile changes."
+    }
+  ]
 }

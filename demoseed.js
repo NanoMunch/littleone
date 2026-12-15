@@ -31,7 +31,7 @@ export async function seedDemo({ kvSet, putEntries, version }) {
     school: { on: true, places: [school, oshc], off: [], updatedAt: 1 },
     meds: {
       [VITD]: { name: 'Vitamin D drops', kind: 'supplement', dose: '1 drop', times: ['08:00'], days: [], start: D(-60), updatedAt: 1 },
-      [IRON]: { name: 'Iron liquid', kind: 'supplement', dose: '5 ml', times: ['17:30'], days: [], start: D(-40), retest: D(18), retestLabel: 'Iron blood test', updatedAt: 1 },
+      [IRON]: { name: 'Iron liquid', kind: 'supplement', dose: '5 ml', ironMg: 6, times: ['17:30'], days: [], start: D(-20), retest: D(18), retestLabel: 'Iron blood test', updatedAt: 1 },
       [PARA]: { name: 'Paracetamol (children’s)', kind: 'medicine', dose: 'As on the label for their weight', times: [], days: [], gapH: 4, max24: 4, start: D(-90), weightNote: 'Check the dose against their weight on the label.', updatedAt: 1 },
     },
     home: {
@@ -46,6 +46,7 @@ export async function seedDemo({ kvSet, putEntries, version }) {
     },
   };
 
+  add({ id: id(), cat: 'bloodtest', title: 'Iron studies', src: 'doctor', date: D(-41), time: '09:00', results: [{ name: 'Ferritin', value: '11', unit: 'µg/L', low: '15', high: '120' }, { name: 'Haemoglobin', value: '112', unit: 'g/L', low: '115', high: '145' }] });
   for (let i = 20; i >= 0; i--) {
     const d = D(-i); const dow = day(-i).getDay(); const isToday = i === 0; const schoolDay = dow >= 1 && dow <= 5 && i !== sickAgo && i !== sickAgo - 1;
     const sick = i === sickAgo || i === sickAgo - 1 || i === sickAgo + 1;

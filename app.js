@@ -14,10 +14,11 @@ import { REASONS, prnStatus, temps as tempReadings, unwellDays, reasonLabel, spe
 import { WITH_KINDS, PORTIONS, EAT_LEVELS, cleanWith, eatLevel, meals as mealsOf, breakdown as dayBreakdown, withMins, withTotals, withNotes, autoEatLevel } from './daylog.js';
 import { EFFECTS, DAY_NAMES, retestInfo, reminderIcs, slotsFor, cleanPlans, mergePlans, activeOn, isPrn, doseId, todayRows, cleanItem, sameNutrient, adherence, changePoints, beforeAfter, missedLink, effectCounts } from './meds.js';
 import { listedFor } from './meds-info.js';
+import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, planIron, isIronPlan, foodIron, ironDay, ironSummary } from './iron.js';
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.41.0';
+export const APP_VERSION = '1.42.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -586,7 +587,7 @@ function openWithSheet(cur, kind) {
     await saveActivity(e); closeSheet(); afterDayLog();
   };
 }
-function afterDayLog() { renderWithCard(); renderEatCard(); renderBreakdownCard(); renderOutlook(); if (isSimple()) renderSimple(); if (S.tab === 'history') renderHistory(); }
+function afterDayLog() { renderWithCard(); renderEatCard(); renderBreakdownCard(); renderOutlook(); renderIronCard(); if (isSimple()) renderSimple(); if (S.tab === 'history') renderHistory(); }
 
 // Eating: one tap for the day, plus meals and snacks if wanted. Parents only.
 const mealsToday = () => mealsOf(allEntries(), today());
@@ -631,7 +632,7 @@ function openMealSheet(cur, kind) {
     if (a.dataset.act === 'ml-del' && cur) { await deleteActivity(cur); closeSheet(); afterDayLog(); return; }
     if (a.dataset.act !== 'ml-save') return;
     const now = Date.now(); const tm = $('#ml-time', b).value || nowHHMM();
-    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: today() }), cat: 'eat', updatedAt: now, kind: kind0, portion, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: +(($('#ml-serves', b) || {}).value) || 0, title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
+    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: today() }), cat: 'eat', updatedAt: now, kind: kind0, portion, unsure: cur && cur.unsure && portion === cur.portion ? true : undefined, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: +(($('#ml-serves', b) || {}).value) || 0, title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
     await saveActivity(e); closeSheet(); afterDayLog();
   };
 }
@@ -704,6 +705,7 @@ function openFoodSettings() {
       <div class="field mt10"><input class="input" id="fd-name" maxlength="40" placeholder="Food name, e.g. Weet-Bix" autocomplete="off">
       <div class="chips mt10">${Object.entries(GROUPS).map(([k, l]) => `<button type="button" class="chip" data-fgrp="${k}" aria-pressed="false">${l}</button>`).join('')}</div>
       ${cfg.mode === 'detailed' ? '<input class="input mt10" id="fd-per" maxlength="200" placeholder="Per serve, e.g. Iron 2.8 mg, Calcium 30 mg" autocomplete="off"><p class="hint">From the packet\'s nutrition panel.</p>' : `<div class="chips mt10">${['iron', 'calcium'].map((k) => `<button type="button" class="chip" data-ftier="${k}" aria-pressed="false">Good source of ${NUTS[k].toLowerCase()}</button>`).join('')}</div>`}
+      ${cfg.mode !== 'detailed' && ironOn() ? '<input class="input mt10" id="fd-per" maxlength="60" placeholder="Iron per serve (optional), e.g. Iron 2.8 mg" autocomplete="off">' : ''}
       <button type="button" class="btn dark block mt10" data-act="fd-add">Add food</button></div>` : ''}`;
   };
   openSheet('Food logging', ''); draw();
@@ -1585,9 +1587,144 @@ async function simpleSettingsClick(ev, sec) {
   sec.innerHTML = simpleFieldHTML(); renderToday(); renderTab();
   return true;
 }
+// ---- Iron: from iron medicines and supplements (amount per dose set once on the plan) and from food (rough amounts
+// per small child's serve). The daily reference is the recommended intake for their age, not a treatment dose.
+const ironCfg = () => cleanIron(S.profile && S.profile.iron);
+async function saveIron(c) { S.profile = { ...S.profile, iron: cleanIron({ ...ironCfg(), ...c, updatedAt: Date.now() }), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
+const ironPlans = (date = today()) => Object.entries(medPlans()).filter(([, p]) => !p.removed && isIronPlan(p, fullContents) && (!date || activeOn(p, date)));
+export const ironOn = () => !isHelper() && (ironCfg().on === null ? ironPlans().length > 0 : ironCfg().on);
+function ironAgeKey() {
+  const b = /^(\d{4})-(\d{2})/.exec(S.profile.childBirth || ''); if (!b) return AGE_GROUPS[S.profile.nrvAge] ? S.profile.nrvAge : '4-8';
+  const n = new Date(); const yrs = (n.getFullYear() - +b[1]) + (n.getMonth() + 1 - +b[2]) / 12;
+  return yrs < 4 ? '1-3' : yrs < 9 ? '4-8' : '9-13';
+}
+const ironRef = () => ironCfg().ref || IRON_REF[ironAgeKey()];
+const ironRefText = () => (ironCfg().ref ? `${fmtNum(ironRef())} mg a day (your setting)` : `${IRON_REF[ironAgeKey()]} mg a day, the recommended intake for ${AGE_GROUPS[ironAgeKey()]}`);
+const mgText = (v, est) => (v == null ? 'amount not set' : `${est ? 'about ' : ''}${fmtNum(Math.round(v * 10) / 10)} mg`);
+export function ironDays(from, to) {
+  const es = allEntries().filter((e) => e && !e.deleted && e.date >= from && e.date <= to); const by = new Map();
+  es.forEach((e) => { if (!by.has(e.date)) by.set(e.date, []); by.get(e.date).push(e); });
+  const ctx = { plans: medPlans(), foods: allFoods(foodCfg()), contentsOf: (x) => fullContents(x), countFood: ironCfg().food };
+  const out = []; const t = today();
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const xs = by.get(d) || [];
+    out.push(ironDay(d, { ...ctx, doses: xs.filter((e) => e.cat === 'meddose'), logs: xs.filter((e) => e.cat === 'supplement' || e.cat === 'medication'), meals: xs.filter((e) => e.cat === 'eat'), nowMin: d === t ? nowMin() : null }));
+    if (out.length > 800) break;
+  }
+  return out;
+}
+// The blood test prompt: once, for a test logged after tracking started or after the last answer.
+const IRON_SINCE = Date.parse('2026-12-15T12:00:00');
+function ironTestToAsk() {
+  const since = Math.max(ironCfg().askedAt || 0, IRON_SINCE);
+  return live().filter((e) => e.cat === 'bloodtest' && (e.createdAt || 0) > since && e.date >= addDays(today(), -30) && (!Array.isArray(e.results) || !e.results.length || e.results.some((r) => /ferritin|iron|haemoglobin|hemoglobin|transferrin/i.test((r && r.name) || '')))).sort((x, y) => (x.date < y.date ? 1 : -1))[0] || null;
+}
+export function renderIronCard() {
+  const box = $('#iron-card'); if (!box) return;
+  if (!ironOn() || S.tab !== 'today') { if (!ironOn()) box.innerHTML = ''; if (!ironOn()) return; }
+  const d = ironDays(today(), today())[0]; const ref = ironRef();
+  const scale = Math.max(ref * 1.25, d.total * 1.05, d.prescribed * 1.05, 1);
+  const bt = ironTestToAsk(); const noAmt = ironPlans().filter(([, p]) => planIron(p, fullContents) == null);
+  box.innerHTML = `<div class="card iron-card" role="button" tabindex="0" data-ir="open" aria-label="Iron today: ${esc(mgText(d.total, d.foodMg > 0))}. Open iron">
+    <div class="ir-head"><span class="ir-t">Iron today</span><button type="button" class="chip ir-add" data-ir="food">+ Food</button></div>
+    <div class="ir-row"><span class="ir-big">${fmtNum(Math.round(d.total * 10) / 10)}<small> mg</small></span>
+      <span class="ir-bar" aria-hidden="true"><i class="ir-med"></i><i class="ir-food"></i><b class="ir-ref"></b></span></div>
+    <p class="ir-leg"><span class="ir-dot med"></span>Medicine ${esc(mgText(d.medMg, false))}${d.due || d.upcoming ? ` · ${d.given} of ${d.due + d.upcoming} dose${d.due + d.upcoming === 1 ? '' : 's'}` : ''} <span class="ir-dot food"></span>Food ${esc(ironCfg().food ? mgText(d.foodMg, true) : 'off')}</p>
+    ${d.milk.length ? `<p class="ir-tip">${esc(`${d.milk[0].what} at ${fmtTime(mhm(d.milk[0].doseTime ? hmMin(d.milk[0].doseTime) + (d.milk[0].after ? d.milk[0].gap : -d.milk[0].gap) : 0))}, ${d.milk[0].gap} min ${d.milk[0].after ? 'after' : 'before'} the iron dose. Iron medicine is best given 2 hours apart from milk.`)}</p>` : ''}
+    ${noAmt.length ? `<p class="ir-tip"><button type="button" class="linkish" data-ir="plan|${esc(noAmt[0][0])}">Add how much iron is in each ${esc(noAmt[0][1].name)} dose</button></p>` : ''}
+    ${bt ? `<div class="ir-ask"><span>New blood test on ${esc(fmtDayShort(bt.date))}. Keep tracking iron?</span><span class="ir-ask-b"><button type="button" class="chip" data-ir="keep">Keep</button><button type="button" class="chip" data-ir="stop">Turn off</button></span></div>` : ''}
+  </div>`;
+  const pct = (v) => `${Math.min(100, (v / scale) * 100).toFixed(1)}%`;
+  const m = $('.ir-med', box); const f = $('.ir-food', box); const r = $('.ir-ref', box);
+  if (m) m.style.setProperty('width', pct(d.medMg || 0)); if (f) f.style.setProperty('width', pct(d.foodMg)); if (r) r.style.setProperty('left', pct(ref));
+  box.onclick = async (ev) => {
+    const b = ev.target.closest('[data-ir]'); if (!b) return; const [k, x] = b.dataset.ir.split('|');
+    if (k === 'food') { ev.stopPropagation(); openIronFood(); }
+    else if (k === 'plan') { ev.stopPropagation(); openMedSheet(x); }
+    else if (k === 'keep' || k === 'stop') { ev.stopPropagation(); await saveIron({ askedAt: Date.now(), ...(k === 'stop' ? { on: false } : {}) }); renderIronCard(); toast(k === 'stop' ? 'Iron tracking off. Turn it back on in Settings, What I track.' : 'Still tracking iron'); }
+    else openIronSheet();
+  };
+  box.onkeydown = (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('iron-card')) { ev.preventDefault(); openIronSheet(); } };
+}
+function ironWeekHTML() {
+  const days = ironDays(addDays(today(), -6), today()); const ref = ironRef();
+  const top = Math.max(ref * 1.2, ...days.map((d) => d.total)) || 1;
+  return `<div class="ir-week" aria-label="Iron, last 7 days">${days.map((d) => `<span class="ir-col" data-h="${(d.total / top * 100).toFixed(1)}" data-m="${d.total ? (d.medMg / d.total * 100).toFixed(1) : 0}"><span class="ir-stack"><i class="ir-food"></i><i class="ir-med"></i></span><small>${esc(DAY_NAMES[new Date(`${d.date}T12:00`).getDay()].slice(0, 2))}</small></span>`).join('')}<b class="ir-wref" data-h="${(ref / top * 100).toFixed(1)}"></b></div>`;
+}
+function openIronSheet() {
+  const d = ironDays(today(), today())[0]; const ws = ironSummary(ironDays(addDays(today(), -6), today()));
+  const row = (i) => `<${i.kind === 'food' ? `button type="button" data-irf="${esc(i.id)}"` : 'div'} class="ir-src"><span class="ir-dot ${i.kind}"></span><span class="ir-n"><b>${esc(i.src)}</b><small>${esc([i.time ? fmtTime(i.time) : '', i.kind === 'food' ? (i.unsure ? 'not sure how much' : `ate ${(PORTIONS[i.portion] || '').toLowerCase()}`) : (i.late ? 'given late' : 'given')].filter(Boolean).join(' · '))}</small></span><span class="ir-mg">${esc(mgText(i.mg, i.kind === 'food'))}</span></${i.kind === 'food' ? 'button' : 'div'}>`;
+  openSheet('Iron', `
+    <div class="ir-sum"><span class="ir-big">${fmtNum(Math.round(d.total * 10) / 10)}<small> mg today</small></span><small>Reference: ${esc(ironRefText())}</small></div>
+    ${d.items.length ? `<div class="card ir-list">${d.items.map(row).join('')}</div>` : '<p class="hint">Nothing with iron logged yet today.</p>'}
+    ${d.upcoming ? `<p class="hint">${d.upcoming} iron dose${d.upcoming === 1 ? '' : 's'} still to come today.</p>` : ''}
+    ${d.missed ? `<p class="hint">${d.missed} iron dose${d.missed === 1 ? '' : 's'} not ticked off yet.</p>` : ''}
+    <div class="actions"><button type="button" class="btn primary" data-irs="food">+ Iron food</button><button type="button" class="btn ghost" data-irs="report">Iron report</button></div>
+    <h4 class="eat-sub">Last 7 days</h4>${ironWeekHTML()}
+    <p class="ir-leg"><span class="ir-dot med"></span>Medicine and supplements <span class="ir-dot food"></span>Food (about) <span class="ir-dash"></span>Reference</p>
+    <p class="hint">Average ${esc(mgText(ws.avg, ws.foodAvg > 0))} a day${ws.due ? `, iron doses given ${ws.given} of ${ws.due}` : ''}${ws.doses && ws.withC ? `, ${ws.withC} with vitamin C` : ''}.</p>
+    <p class="hint">Food amounts are rough guides for a small child's serve. A dose prescribed for low iron is usually well above the reference line, on purpose. Change iron settings in Settings, What I track.</p>`, {
+    onMount: (b) => {
+      $$('.ir-col', b).forEach((c) => { c.querySelector('.ir-stack').style.setProperty('height', `${c.dataset.h}%`); c.querySelector('.ir-med').style.setProperty('height', `${c.dataset.m}%`); });
+      const wr = $('.ir-wref', b); if (wr) wr.style.setProperty('bottom', `calc(${wr.dataset.h}% * 0.85 + 18px)`);
+      b.onclick = (ev) => {
+        const f = ev.target.closest('[data-irf]'); if (f) { const e = S.entries.get(f.dataset.irf); if (e) openMealSheet(e); return; }
+        const x = ev.target.closest('[data-irs]'); if (!x) return;
+        if (x.dataset.irs === 'food') openIronFood(); else { S.exp = ironPreset(); closeSheet(); switchTab('export'); }
+      };
+    },
+  });
+}
+function openIronFood() {
+  const foods = allFoods(foodCfg());
+  const list = [...Object.keys(IRON_FOOD).filter((k) => foods[k]), ...Object.keys(foods).filter((k) => !IRON_FOOD[k] && foodIron(k, foods))].map((k) => [k, foods[k].name, foodIron(k, foods)]).sort((x, y) => y[2].mg - x[2].mg);
+  let pick = ''; let por = 'unsure';
+  const ports = [['little', 'A little'], ['half', 'Half'], ['most', 'Most'], ['all', 'All'], ['unsure', 'Not sure']];
+  const est = () => { const f = pick && foodIron(pick, foods); return f ? f.mg * (por === 'unsure' ? 0.5 : PORTION_SHARE[por]) : 0; };
+  openSheet('Iron food', `<p class="hint">Pick what they had. Amounts are rough guides for a small child's serve.</p>
+    <div class="ir-foods">${list.map(([k, n, f]) => `<button type="button" class="ir-fo" data-fo="${esc(k)}" aria-pressed="false"><span><b>${esc(n)}</b><small>${esc(f.serve)}</small></span><span class="ir-mg">about ${esc(fmtNum(f.mg))} mg</span></button>`).join('')}</div>
+    <div class="field"><span class="label">How much did they eat?</span><div class="chips">${ports.map(([k, l]) => `<button type="button" class="chip" data-fp="${k}" aria-pressed="${k === por}">${l}</button>`).join('')}</div><p class="hint">Not sure counts as half a serve.</p></div>
+    <div class="field"><label class="label" for="fo-time">Time</label><input class="input" id="fo-time" type="time" value="${nowHHMM()}"></div>
+    <div class="actions sticky-save"><button type="button" class="btn primary" data-act="fo-save" disabled>Choose a food</button></div>
+    <p class="hint"><button type="button" class="linkish" data-act="fo-own">Add your own food with iron from its label</button></p>`, {
+    onMount: (b) => {
+      const sync = () => { const s = $('[data-act="fo-save"]', b); s.disabled = !pick; s.textContent = pick ? `Save · about ${fmtNum(Math.round(est() * 10) / 10)} mg` : 'Choose a food'; };
+      b.onclick = async (ev) => {
+        const fo = ev.target.closest('[data-fo]'); const fp = ev.target.closest('[data-fp]'); const a = ev.target.closest('[data-act]');
+        if (fo) { pick = fo.dataset.fo; $$('[data-fo]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === fo))); sync(); return; }
+        if (fp) { por = fp.dataset.fp; $$('[data-fp]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === fp))); sync(); return; }
+        if (!a) return;
+        if (a.dataset.act === 'fo-own') { openFoodSettings(); return; }
+        if (a.dataset.act !== 'fo-save' || !pick) return;
+        const time = $('#fo-time', b).value || nowHHMM(); const m = hmMin(time); const now = Date.now();
+        const kind = (m >= 390 && m <= 570) || (m >= 690 && m <= 810) || (m >= 1020 && m <= 1170) ? 'meal' : 'snack';
+        const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, cat: 'eat', kind, title: foods[pick].name, foods: [pick], portion: por === 'unsure' ? 'half' : por, unsure: por === 'unsure' ? true : undefined, notes: '', date: today(), time, tod: todOf(time) };
+        await saveActivity(e); closeSheet(); afterDayLog(); renderIronCard();
+        toast(`${foods[pick].name} · about ${fmtNum(Math.round(est() * 10) / 10)} mg iron`, { label: 'Undo', fn: async () => { await deleteActivity(e); afterDayLog(); renderIronCard(); } });
+      };
+      sync();
+    },
+  });
+}
+function ironFieldHTML() {
+  const c = ironCfg(); const on = ironOn(); const ps = ironPlans('');
+  return `<h3>Iron</h3><p class="hint">A daily total of iron from iron medicines, supplements and food, on Today and in reports.</p>
+    <label class="toggle"><span>Track iron<small>${c.on === null ? (on ? 'On because an iron medicine is in the plan' : 'Off') : ''}</small></span><span class="switch"><input type="checkbox" data-iron="on" ${on ? 'checked' : ''}><span></span></span></label>
+    <label class="toggle"><span>Count iron from food<small>Rough amounts for a small child's serve</small></span><span class="switch"><input type="checkbox" data-iron="food" ${c.food ? 'checked' : ''}><span></span></span></label>
+    <div class="field"><label class="label" for="ir-ref">Daily reference (mg)</label><input class="input" id="ir-ref" type="number" inputmode="decimal" min="1" max="200" step="0.5" placeholder="${IRON_REF[ironAgeKey()]}" value="${c.ref || ''}">
+    <p class="hint">Leave blank for ${IRON_REF[ironAgeKey()]} mg, the recommended daily intake for ${esc(AGE_GROUPS[ironAgeKey()])} (NHMRC). That's for everyday eating, not a treatment dose. Doses prescribed for low iron are worked out by the doctor and are usually much higher.</p></div>
+    ${ps.length ? `<p class="hint">Iron in each dose: ${ps.map(([id, p]) => `<button type="button" class="linkish" data-ironplan="${esc(id)}">${esc(p.name)}: ${esc(mgText(planIron(p, fullContents), false))}</button>`).join(', ')}.</p>` : ''}`;
+}
+async function ironSettingsClick(ev, sec) {
+  const t = ev.target.closest('[data-iron]'); const pl = ev.target.closest('[data-ironplan]');
+  if (pl) { openMedSheet(pl.dataset.ironplan); return true; }
+  if (!t) return false;
+  if (t.dataset.iron === 'on') await saveIron({ on: !!t.checked, askedAt: Date.now() }); else if (t.dataset.iron === 'food') await saveIron({ food: !!t.checked });
+  sec.innerHTML = ironFieldHTML(); renderIronCard(); return true;
+}
 export function renderToday() {
   const panel = $('#tab-today'); if (!panel) return;
-  renderSimple(); renderSickStrip(); renderLunchCard(); renderCareLine(); renderPrompts();
+  renderSimple(); renderSickStrip(); renderIronCard(); renderLunchCard(); renderCareLine(); renderPrompts();
   const now = $('#now'); const store = $('#card-store');
   NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (el.parentNode !== store) store.appendChild(el); });
   const rows = nowRows();
@@ -2432,6 +2569,7 @@ function addSettingsJump(body) {
   body.querySelectorAll('.set-section').forEach((sec) => { const h = sec.querySelector('h3'); const t = h ? h.textContent.trim() : ''; const m = SEC_PAGE.find(([p]) => t.startsWith(p)); const k = m ? m[1] : 'privacy'; if (h && (t === 'Your child' || t === 'You' || t === 'Privacy' || t === 'Feedback')) h.remove(); pageFor(k).appendChild(sec); });
   const you = pageFor('you'); const disp = document.createElement('div'); disp.className = 'set-section'; disp.innerHTML = displayFieldHTML(); you.appendChild(disp);
   const dm = document.createElement('div'); dm.className = 'set-section'; dm.innerHTML = demoFieldHTML(); pageFor('demo').appendChild(dm);
+  if (!isHelper()) { const ir = document.createElement('div'); ir.className = 'set-section iron-sec'; ir.innerHTML = ironFieldHTML(); pageFor('track').appendChild(ir); }
   if (!isHelper()) { const sp = document.createElement('div'); sp.className = 'set-section sim-sec'; sp.innerHTML = simpleFieldHTML(); pageFor('simple').appendChild(sp); }
   if (!pages.routines) pageFor('routines');
   const menu = document.createElement('div'); menu.className = 'set-menu';
@@ -2442,6 +2580,7 @@ function addSettingsJump(body) {
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
     const dx = ev.target.closest('[data-demo]'); if (dx) { demoAction(dx.dataset.demo); return; }
+    const isec = ev.target.closest('.iron-sec'); if (isec && ev.target.closest('[data-iron],[data-ironplan]')) { ironSettingsClick(ev, isec); if (ev.target.closest('[data-ironplan]')) return; }
     const ssec = ev.target.closest('.sim-sec'); if (ssec) { simpleSettingsClick(ev, ssec); if (ev.target.closest('[data-simname],[data-simadd],[data-simbtn],[data-simhere],[data-simprev]')) return; }
     const r = ev.target.closest('[data-setpage]'); const bk = ev.target.closest('[data-setback]');
     const ds = ev.target.closest('[data-dsize]'); const di = ev.target.closest('[data-dicons]'); const dk = ev.target.closest('[data-dskin],[data-ddark],[data-dtiles]');
@@ -4038,7 +4177,7 @@ function defaultExport() {
     range: '30', from: addDays(today(), -29), to: today(),
     cats: new Set(CATS.map((c) => c.k)), srcs: new Set(SOURCES.map((s) => s.k)), sevs: new Set([1, 2, 3]),
     summary: true, notes: true, by: true, labs: true, sleep: true, order: 'date',
-    sick: true, meds: true, eat: true, school: true, appts: true, style: 'overview',
+    sick: true, meds: true, eat: true, school: true, appts: true, style: 'overview', iron: true,
   };
 }
 // ---- Report analysis shared by the PDF and the text copy.
@@ -4162,6 +4301,25 @@ function reportSections(from, to, only) {
   }
   return out;
 }
+// Quick reports: just iron, just sleep, or everything, keeping the chosen period.
+function quickPreset(kind) {
+  const base = { ...defaultExport(), range: S.exp ? S.exp.range : '30', from: S.exp ? S.exp.from : addDays(today(), -29), to: S.exp ? S.exp.to : today() };
+  const none = { cats: new Set(), summary: false, labs: false, sleep: false, iron: false, sick: false, meds: false, eat: false, school: false, appts: false };
+  if (kind === 'iron') return { ...base, ...none, iron: true, quick: 'iron' };
+  if (kind === 'sleep') return { ...base, ...none, cats: new Set(['sleep']), sleep: true, quick: 'sleep' };
+  return { ...base, quick: 'all' };
+}
+const ironPreset = () => quickPreset('iron');
+const ironAvailable = () => ironOn() || Object.values(medPlans()).some((p) => !p.removed && isIronPlan(p, fullContents));
+// Iron for a report period: from the first day with anything iron-related, so empty early days don't pull the average down.
+function ironReport(from, to) {
+  if (!ironAvailable()) return null;
+  let days = ironDays(from, to); const first = days.findIndex((d) => d.items.length || d.due);
+  if (first < 0) return null; days = days.slice(first);
+  const labs = labSeries(live()).filter((s) => /ferritin|haemoglobin|hemoglobin|^iron\b|transferrin/i.test(s.name)).map((s) => ({ ...s, points: s.points.filter((pt) => pt.date <= to && pt.date >= addDays(from, -365)) })).filter((s) => s.points.length);
+  return { days: days.map((d) => ({ date: d.date, medMg: d.medMg, foodMg: d.foodMg, total: d.total, prescribed: d.prescribed, due: d.due, given: d.given })), sum: ironSummary(days), ref: ironRef(), refText: ironRefText(), food: ironCfg().food,
+    plans: ironPlans('').filter(([, p]) => !p.end || p.end >= days[0].date).map(([, p]) => ({ name: p.name, dose: p.dose, mg: planIron(p, fullContents) })), labs };
+}
 function exportPeriod() {
   const x = S.exp; const t = today();
   if (x.range === 'all') { const ds = live().map((e) => e.date).sort(); return { from: ds[0] || t, to: t, all: true }; }
@@ -4192,6 +4350,11 @@ function renderExport() {
       <div class="group-head"><span class="label">Period</span></div>
       <div class="chips">${ranges.map(([k, l]) => `<button type="button" class="chip solid" data-range="${k}" aria-pressed="${x.range === k}">${l}</button>`).join('')}</div>
       ${x.range === 'custom' ? `<div class="row2 mt10"><div><label class="label" for="ex-from">From</label><input class="input" type="date" id="ex-from" data-date="from" max="${today()}" value="${esc(x.from)}"></div><div><label class="label" for="ex-to">To</label><input class="input" type="date" id="ex-to" data-date="to" max="${today()}" value="${esc(x.to)}"></div></div>` : `<p class="hint">${esc(fmtDateFull(p.from))} to ${esc(fmtDateFull(p.to))}</p>`}
+    </div>
+    <div class="group">
+      <div class="group-head"><span class="label">Quick reports</span></div>
+      <div class="chips">${ironAvailable() ? `<button type="button" class="chip solid" data-quick="iron" aria-pressed="${x.quick === 'iron'}">Iron</button>` : ''}<button type="button" class="chip solid" data-quick="sleep" aria-pressed="${x.quick === 'sleep'}">Sleep</button><button type="button" class="chip solid" data-quick="all" aria-pressed="${x.quick === 'all'}">Everything</button></div>
+      <p class="hint">Sets the choices below for you. Change any of them after.</p>
     </div>
     <div class="group">
       <div class="group-head"><span class="label">Report</span></div>
@@ -4225,6 +4388,7 @@ function renderExport() {
         ${x.style === 'full' ? `${toggle('notes', 'Notes', 'The full notes written for each entry')}${toggle('by', 'Who logged each entry')}` : ''}
         ${toggle('sleep', 'Sleep charts', 'Hours asleep, bedtime and wake time over the period, week by week, and how it changed')}
         ${toggle('labs', 'Blood test table and charts', 'Each test over time, with its normal range')}
+        ${ironAvailable() ? toggle('iron', 'Iron charts', 'Iron from medicines, supplements and food each day, doses given and iron blood tests') : ''}
       </div>
       <h4 class="eat-sub">Also include</h4>
       <div class="card pad-card">
@@ -4233,9 +4397,9 @@ function renderExport() {
     </div>
     <div class="export-bar">
       <p class="export-count">${count ? (x.style === 'full' ? `${count} ${count === 1 ? 'entry' : 'entries'} listed` : `Charts from ${count} ${count === 1 ? 'entry' : 'entries'}`) : 'No log entries'}${secOn.length ? `${count ? ', plus' : ', but'} ${secOn.map((s) => s.title.toLowerCase()).join(', ')}` : ''}</p>
-      <button type="button" class="btn primary block" data-act="make-pdf" ${count || secOn.length ? '' : 'disabled'}>Create PDF</button>
+      <button type="button" class="btn primary block" data-act="make-pdf" ${count || secOn.length || (x.iron && ironAvailable()) ? '' : 'disabled'}>Create PDF</button>
       <div id="pdf-ready"></div>
-      <div class="center"><button type="button" class="linkish" data-act="copy-text" ${count || secOn.length ? '' : 'disabled'}>Copy as text instead</button></div>
+      <div class="center"><button type="button" class="linkish" data-act="copy-text" ${count || secOn.length || (x.iron && ironAvailable()) ? '' : 'disabled'}>Copy as text instead</button></div>
     </div>`;
   renderPdfReady();
   const det = el.querySelector('details.more-choices'); if (det) det.addEventListener('toggle', () => { S.expMore = det.open; });
@@ -4246,8 +4410,9 @@ function renderExport() {
     if (b.dataset.range) { x.range = b.dataset.range; x.note = ''; S.lastPdf = null; renderExport(); }
     else if (b.dataset.order) { x.order = b.dataset.order; S.lastPdf = null; renderExport(); }
     else if (b.dataset.style) { x.style = b.dataset.style; S.lastPdf = null; renderExport(); }
-    else if (b.dataset.all) { const g = b.dataset.all; x[g] = new Set(g === 'cats' ? CATS.map((c) => c.k) : SOURCES.map((s) => s.k)); S.lastPdf = null; renderExport(); }
-    else if (b.dataset.none) { x[b.dataset.none] = new Set(); S.lastPdf = null; renderExport(); }
+    else if (b.dataset.quick) { S.exp = quickPreset(b.dataset.quick); S.lastPdf = null; renderExport(); }
+    else if (b.dataset.all) { x.quick = ''; const g = b.dataset.all; x[g] = new Set(g === 'cats' ? CATS.map((c) => c.k) : SOURCES.map((s) => s.k)); S.lastPdf = null; renderExport(); }
+    else if (b.dataset.none) { x.quick = ''; x[b.dataset.none] = new Set(); S.lastPdf = null; renderExport(); }
     else if (b.dataset.act === 'make-pdf') await makePdf(b);
     else if (b.dataset.act === 'share-pdf') await shareFile(S.lastPdf.blob, S.lastPdf.name, 'application/pdf');
     else if (b.dataset.act === 'copy-text') await copyText();
@@ -4259,6 +4424,7 @@ function renderExport() {
       if (i.checked) set.add(v); else set.delete(v);
     } else if (i.dataset.opt) x[i.dataset.opt] = i.checked;
     else if (i.dataset.date) x[i.dataset.date] = i.value;
+    if (i.dataset.group || i.dataset.opt) x.quick = '';
     S.lastPdf = null; renderExport();
   };
 }
@@ -4286,6 +4452,7 @@ function reportData() {
   const sleepA = x.sleep !== false ? sleepAnalysis(sleepNights(list)) : null;
   const sections = reportSections(p.from, p.to);
   const kinds = new Set(list.map((e) => e.cat));
+  const ironA = x.iron !== false ? ironReport(p.from, p.to) : null;
   return {
     child: S.profile.childName || '', author: S.myName || '', created: today(),
     period: `${rangeLabel}: ${fmtDateFull(p.from)} to ${fmtDateFull(p.to)}`,
@@ -4294,7 +4461,8 @@ function reportData() {
     levels: describeSet(x.sevs, [1, 2, 3], (k) => SEV[k], 'All levels'),
     opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order, style: x.style === 'full' ? 'full' : 'overview' },
     // One log area chosen: no general summary page. Titled after it when nothing else is added.
-    from: p.from, to: p.to, single: kinds.size <= 1, singleLabel: kinds.size === 1 && !sections.length ? CAT[[...kinds][0]].label : '',
+    from: p.from, to: p.to, single: kinds.size <= 1, singleLabel: kinds.size === 1 && !sections.length && !ironA ? CAT[[...kinds][0]].label : !kinds.size && !sections.length && ironA ? 'Iron' : '',
+    ironA, labSrc: list,
     guide: sleepGuide(),
     // With the overnight sleep table on, plain bedtimes, wake-ups and night wakings appear once, in that table,
     // instead of again as one entry each. Sleep entries with a note are still listed.
@@ -4327,7 +4495,7 @@ function reportText() {
   L.push(`Little One: ${d.singleLabel ? `${d.singleLabel.toLowerCase()} report` : 'health and wellbeing report'}`);
   if (d.child) L.push(`For ${d.child}`);
   if (d.purpose) L.push(d.purpose);
-  L.push(d.period, `Areas: ${d.areas}`, ...(d.sources !== 'Everyone' ? [`Seen or reported by: ${d.sources}`] : []), ...(d.levels !== 'All levels' ? [`Concern level: ${d.levels}`] : []), '');
+  L.push(d.period, ...(d.areas === 'None' ? [] : [`Areas: ${d.areas}`]), ...(d.sources !== 'Everyone' ? [`Seen or reported by: ${d.sources}`] : []), ...(d.levels !== 'All levels' ? [`Concern level: ${d.levels}`] : []), '');
   if (d.opts.summary && !d.single) {
     L.push(`Summary: ${d.stats.total} entries over ${d.stats.days} days, ${d.stats.high} high concern.`);
     d.stats.patterns.forEach((p) => L.push(`- ${p.text.replace(/\*\*/g, '')}`));
@@ -4340,6 +4508,18 @@ function reportText() {
     if (sa.change) { L.push(`How it changed (first ${sa.change.k} nights compared with the last ${sa.change.k}):`); changeLines(sa.change).forEach((l) => L.push(`- ${l}`)); }
     L.push('Week by week:'); sa.weekRows.forEach((w) => L.push(`- Week of ${fmtDayShort(w.week)}: ${w.n} night${w.n === 1 ? '' : 's'}, ${fmtDur(Math.round(w.mins))} asleep, ${fmtTime(clockOf(w.bed))} to ${fmtTime(clockOf(w.wake))}${w.woke ? `, woke on ${w.woke}` : ''}`));
     if (d.opts.style === 'full') sleepNights(d.sleepSrc).forEach((n) => L.push(`- Night of ${fmtDayShort(n.date)}: ${fmtTime(n.bed)} to ${fmtTime(n.wake)}, ${fmtDur(n.mins)} asleep${n.wakings ? `, ${wokeText(n)}` : ''}`));
+    L.push('');
+  }
+  if (d.ironA) {
+    const s = d.ironA.sum; const mg = (v) => `${fmtNum(Math.round(v * 10) / 10)} mg`;
+    L.push('IRON', `${mg(s.avg)} a day on average over ${s.n} days: ${mg(s.medAvg)} from medicines and supplements${d.ironA.food ? `, about ${mg(s.foodAvg)} from food` : ''}.`);
+    if (s.due) L.push(`Iron doses given: ${s.given} of ${s.due}.${s.missedDays.length ? ` Not given or not ticked off: ${s.missedDays.slice(0, 8).map(fmtDayShort).join(', ')}${s.missedDays.length > 8 ? ` and ${s.missedDays.length - 8} more` : ''}.` : ''}`);
+    d.ironA.plans.forEach((p) => L.push(`- ${p.name}${p.dose ? ` ${p.dose}` : ''}: ${p.mg == null ? 'iron per dose not set' : `${mg(p.mg)} iron a dose`}`));
+    L.push(`Reference: ${d.ironA.refText}. Prescribed doses for low iron are usually higher, on purpose.`);
+    if (s.sources.length) L.push(`Where it came from: ${s.sources.slice(0, 6).map((x) => `${x.src} ${x.pct}%`).join(', ')}.`);
+    if (s.doses) L.push(`With vitamin C (a vitamin C supplement or fruit within an hour): ${s.withC} of ${s.doses} doses. Milk or dairy within 2 hours of a dose: ${s.milkDays.length} day${s.milkDays.length === 1 ? '' : 's'}.`);
+    d.ironA.labs.forEach((ls) => L.push(`${ls.name}: ${ls.points.map((pt) => `${fmtDayShort(pt.date)} ${pt.value}${pt.unit ? ` ${pt.unit}` : ''}${pt.flag === 'low' || pt.flag === 'high' ? ` (${pt.flag})` : ''}`).join(', ')}`));
+    if (d.ironA.food) L.push('Food iron is an estimate from typical small child serves.');
     L.push('');
   }
   (d.areaCharts || []).forEach((ar) => { L.push(ar.label.toUpperCase(), ar.text); (ar.notable || []).forEach((nb) => L.push(`- High concern, ${fmtDayShort(nb.date)}${nb.time ? ` ${nb.time}` : ''}: ${nb.text}`)); L.push(''); });
@@ -4522,7 +4702,7 @@ async function mergeRemote(payloads) {
       if (!l || newer(r, l)) { S.entries.set(r.id, r); put.push(r); changed++; }
     }
     if (p.profile && (p.profile.updatedAt || 0) > (S.profile.updatedAt || 0)) {
-      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple };
+      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple, iron: S.profile.iron };
       S.profile = { childName: String(p.profile.childName || ''), updatedAt: p.profile.updatedAt };
       if (fam) S.profile.family = fam;
       if (ppl) S.profile.people = ppl;
@@ -4539,7 +4719,7 @@ async function mergeRemote(payloads) {
       const mm = mergePlans(S.profile.meds, p.profile.meds);
       if (JSON.stringify(mm) !== JSON.stringify(cleanPlans(S.profile.meds))) { S.profile = { ...S.profile, meds: mm }; await kvSet('profile', S.profile); changed++; }
     }
-    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool], ['simple', cleanSimple]]) {
+    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool], ['simple', cleanSimple], ['iron', cleanIron]]) {
       if (p.profile && p.profile[k] && !isHelper() && (+p.profile[k].updatedAt || 0) > (+((S.profile[k] || {}).updatedAt) || 0)) { S.profile = { ...S.profile, [k]: cl(p.profile[k]) }; await kvSet('profile', S.profile); changed++; }
     }
     if (p.profile && p.profile.home && !isHelper()) {
@@ -5366,6 +5546,7 @@ async function linkDoseLog(doseIdStr, info) {
 const SOON_MIN = 30; // doses show in Now this many minutes before they're due
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 export function renderMedsCard() {
+  renderIronCard();
   const box = $('#meds-card'); if (!box) return;
   setAttn('meds', false); S.medsSoon = false;
   if (isHelper() || cardHidden('meds')) { box.innerHTML = ''; return; }
@@ -5432,6 +5613,7 @@ function openMedSheet(id) {
     <div class="field"><label class="label" for="mp-name">Name</label><input class="input" id="mp-name" maxlength="60" autocomplete="off" placeholder="e.g. Melatonin" value="${esc(cur ? cur.name : '')}"></div>
     <div class="field"><label class="label" for="mp-dose">Dose</label><input class="input" id="mp-dose" maxlength="60" autocomplete="off" placeholder="e.g. 2 mg" value="${esc(cur ? cur.dose : '')}"></div>
     ${cur ? `<div class="field" id="mp-changewrap"><label class="label" for="mp-changed">If the dose changed, from</label><input class="input" type="date" id="mp-changed" max="${today()}" value="${today()}"><p class="hint">Used only when you change the dose above. The change is marked on your charts.</p></div>` : ''}
+    ${ironOn() || (cur && (cur.ironMg > 0 || IRON_RE.test(cur.name))) ? `<div class="field"><label class="label" for="mp-iron">Iron in each dose (mg, optional)</label><input class="input" id="mp-iron" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="${cur && cur.ironMg ? cur.ironMg : ''}" placeholder="e.g. 12"><p class="hint">Use the elemental iron on the label (for example 6 mg in each ml) times the ml in each dose. Your pharmacist can help. Used for the iron totals.</p></div>` : ''}
     <div class="field"><span class="label">Times each day</span><div class="row2 time-grid">${timeInputs}</div><p class="hint">Leave all blank for "as needed".</p></div>
     <div class="field"><span class="label">Days</span><div class="chips" data-mdays>${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="chip" data-mday="${d}" aria-pressed="${days.includes(d)}">${DAY_NAMES[d]}</button>`).join('')}</div><p class="hint">Leave all unselected for every day.</p></div>
     <div class="field"><span class="label">For as-needed medicines (optional)</span><div class="row2"><input class="input" id="mp-gap" type="number" inputmode="decimal" min="0" max="48" step="0.5" value="${cur && cur.gapH ? cur.gapH : ''}" placeholder="Hours between doses" aria-label="Minimum hours between doses"><input class="input" id="mp-max" type="number" inputmode="numeric" min="0" max="12" value="${cur && cur.max24 ? cur.max24 : ''}" placeholder="Most doses in 24 h" aria-label="Most doses in 24 hours"></div><p class="hint">Copy these from the label or your doctor. The app only counts the time; it doesn't suggest a dose. Leave blank to just show the time since the last dose.</p></div>
@@ -5472,7 +5654,7 @@ function openMedSheet(id) {
         const times = [0, 1, 2, 3].map((i) => $(`#mp-t${i}`, b).value).filter(Boolean);
         const start = $('#mp-start', b).value || today();
         if (item && item.med !== name) item = null;
-        const next = { ...(cur || {}), kind, item: item ? { ...item, dose: dose || item.dose } : null, backups, oos: $('#mp-oos', b).checked, gapH: +$('#mp-gap', b).value || 0, max24: +$('#mp-max', b).value || 0, weightNote: $('#mp-wnote', b).value.trim(), supply: $('#mp-supply', b).value === '' ? null : +$('#mp-supply', b).value, lowAt: +$('#mp-low', b).value || 0, repeats: $('#mp-rep', b).value === '' ? null : +$('#mp-rep', b).value, name, dose, times, days, notes: $('#mp-notes', b).value.trim(), start, carers: $('#mp-carers', b).checked, retest: $('#mp-retest', b).value || '', retestLabel: $('#mp-retestl', b).value.trim().slice(0, 40), end: cur ? cur.end : '', history: cur ? cur.history.slice() : [], removed: false, updatedAt: Date.now() };
+        const next = { ...(cur || {}), kind, ironMg: $('#mp-iron', b) ? cleanIronMg($('#mp-iron', b).value) : (cur ? cur.ironMg || 0 : 0), item: item ? { ...item, dose: dose || item.dose } : null, backups, oos: $('#mp-oos', b).checked, gapH: +$('#mp-gap', b).value || 0, max24: +$('#mp-max', b).value || 0, weightNote: $('#mp-wnote', b).value.trim(), supply: $('#mp-supply', b).value === '' ? null : +$('#mp-supply', b).value, lowAt: +$('#mp-low', b).value || 0, repeats: $('#mp-rep', b).value === '' ? null : +$('#mp-rep', b).value, name, dose, times, days, notes: $('#mp-notes', b).value.trim(), start, carers: $('#mp-carers', b).checked, retest: $('#mp-retest', b).value || '', retestLabel: $('#mp-retestl', b).value.trim().slice(0, 40), end: cur ? cur.end : '', history: cur ? cur.history.slice() : [], removed: false, updatedAt: Date.now() };
         if (cur && dose && dose !== cur.dose) { const cd = $('#mp-changed', b).value || today(); next.history.push({ date: cd > today() ? today() : cd, dose }); }
         all[id || Sync.randomId(9)] = next; await savePlans(all); done(); toast(cur && dose !== cur.dose ? 'Saved. Dose change marked.' : 'Saved');
       };

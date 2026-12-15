@@ -95,7 +95,7 @@ export async function buildPdf(data, h) {
   const metaRows = [
     ...(data.purpose ? [['Prepared for', data.purpose]] : []),
     ['Period', data.period],
-    ['Areas', data.areas],
+    ...(data.areas === 'None' ? [] : [['Areas', data.areas]]),
     ...(data.sources !== 'Everyone' ? [['Seen or reported by', data.sources]] : []),
     ...(data.levels !== 'All levels' ? [['Concern level', data.levels]] : []),
     ['Prepared', `${shortDate(data.created)}${data.author ? ` by ${data.author}` : ''}`],
@@ -268,6 +268,123 @@ export async function buildPdf(data, h) {
     y += 4;
   }
 
+  const labBlock = (s) => {
+    const cols = [ML, ML + 42, ML + 86, ML + 136];
+    const pts = s.points; const numeric = pts.filter((p) => isFinite(p.num));
+    const chartH = numeric.length >= 2 ? 36 : 0;
+    const need = 8 + 6 + pts.length * 5.4 + chartH + 8;
+    ensure(need <= H - MB - MT ? need : 30);
+    font('sans', 'bold', 10.5, C.deep); doc.text(clean(`${s.name}${s.unit ? ` (${s.unit})` : ''}`), ML, y, { baseline: 'top' }); y += 6.5;
+    font('sans', 'bold', 8, C.muted);
+    ['Date', 'Result', 'Normal range', ''].forEach((t, i) => doc.text(t, cols[i], y, { baseline: 'top' }));
+    y += 4.6; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(ML, y - 0.8, W - MR, y - 0.8);
+    for (const p of pts) {
+      if (ensure(5.4)) { font('sans', 'bold', 8, C.muted); }
+      font('sans', 'normal', 9, C.deep);
+      doc.text(shortDate(p.date), cols[0], y, { baseline: 'top' });
+      doc.text(clean(`${p.value} ${p.unit || ''}`), cols[1], y, { baseline: 'top' });
+      doc.text(clean(h.labRange(p) || '-'), cols[2], y, { baseline: 'top' });
+      if (p.flag) { font('sans', 'bold', 9, p.flag === 'ok' ? C.sage : C.alert); doc.text(p.flag === 'low' ? '↓ Low' : p.flag === 'high' ? '↑ High' : 'In range', cols[3], y, { baseline: 'top' }); }
+      y += 5.4;
+    }
+    if (chartH) {
+      y += 2; ensure(chartH);
+      const cx0 = ML; const cw = CW - 16; const top = y + 4; const bot = y + chartH - 8;
+      const lo = h.labNum(s.latest.low); const hi = h.labNum(s.latest.high);
+      const { vmin, vmax, showLo, showHi } = h.labDomain(numeric.map((p) => p.num), lo, hi);
+      const t0 = parse(numeric[0].date); const t1 = parse(numeric[numeric.length - 1].date);
+      const px = (d) => (t1 === t0 ? cx0 + cw / 2 : cx0 + ((parse(d) - t0) / (t1 - t0)) * cw);
+      const py = (v) => top + (1 - (v - vmin) / (vmax - vmin)) * (bot - top);
+      const bandShown = (isFinite(lo) && (showLo || lo < vmin)) || (isFinite(hi) && (showHi || hi > vmax));
+      if (bandShown && !(isFinite(lo) && lo > vmax) && !(isFinite(hi) && hi < vmin)) {
+        const yt = isFinite(hi) && showHi ? py(hi) : top - 3; const yb = isFinite(lo) && showLo ? py(lo) : bot;
+        doc.setFillColor(234, 243, 235); doc.rect(cx0, yt, cw, Math.max(0.5, yb - yt), 'F');
+      }
+      font('sans', 'normal', 7.5, C.muted);
+      if (isFinite(hi)) { if (showHi) doc.text(clean(s.latest.high), cx0 + cw + 2, py(hi), { baseline: 'middle' }); else if (hi > vmax) doc.text(clean(`↑ ${s.latest.high}`), cx0 + cw + 2, top - 1, { baseline: 'middle' }); }
+      if (isFinite(lo)) { if (showLo) doc.text(clean(s.latest.low), cx0 + cw + 2, py(lo), { baseline: 'middle' }); else if (lo < vmin) doc.text(clean(`↓ ${s.latest.low}`), cx0 + cw + 2, bot - 1, { baseline: 'middle' }); }
+      doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(cx0, bot, cx0 + cw, bot);
+      doc.setDrawColor(...C.terra); doc.setLineWidth(0.6);
+      for (let i = 1; i < numeric.length; i++) doc.line(px(numeric[i - 1].date), py(numeric[i - 1].num), px(numeric[i].date), py(numeric[i].num));
+      numeric.forEach((p) => {
+        doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.5);
+        doc.setFillColor(...(p.flag === 'low' || p.flag === 'high' ? C.alert : C.terra));
+        doc.circle(px(p.date), py(p.num), 1.2, 'FD');
+      });
+      const last = numeric[numeric.length - 1];
+      font('sans', 'bold', 8, C.deep); doc.text(clean(last.value), px(last.date) - 1.5, py(last.num) - 2.2, { align: 'right' });
+      font('sans', 'normal', 7.5, C.muted);
+      doc.text(shortDate(numeric[0].date), cx0, bot + 2, { baseline: 'top' });
+      doc.text(shortDate(last.date), cx0 + cw, bot + 2, { baseline: 'top', align: 'right' });
+      y += chartH;
+    }
+    y += 6;
+  
+  };
+
+  // ---------- iron ----------
+  const ia = data.ironA;
+  if (ia && ia.days.length) {
+    const s = ia.sum; const f1 = (v) => String(Math.round(v * 10) / 10); const FOOD = [217, 164, 65];
+    h2('Iron');
+    tiles([[`${f1(s.avg)} mg`, 'Average a day, all sources'], s.due ? [`${s.given} of ${s.due}`, 'Iron doses given'] : [`${f1(s.medAvg)} mg`, 'From medicines a day'], [ia.food ? `~${f1(s.foodAvg)} mg` : 'Not counted', 'From food a day (estimate)'], s.doses ? [`${s.withC} of ${s.doses}`, 'Doses with vitamin C'] : [String(s.n), 'Days counted']]);
+    const planTxt = ia.plans.length ? ` Iron in each dose: ${ia.plans.map((x) => `${x.name}${x.dose ? ` (${x.dose})` : ''} ${x.mg == null ? 'not set' : `${f1(x.mg)} mg`}`).join('; ')}.` : '';
+    write(`${s.n} day${s.n === 1 ? '' : 's'} from ${shortDate(ia.days[0].date)} to ${shortDate(ia.days[ia.days.length - 1].date)}: on average ${f1(s.medAvg)} mg from medicines and supplements${ia.food ? ` and about ${f1(s.foodAvg)} mg from food` : ''}.${planTxt}`, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45);
+    write(`Reference: ${ia.refText}. That's for everyday eating. A dose prescribed for low iron is worked out by the doctor and is usually higher, on purpose.`, ML, CW, 'serif', 'italic', 9, C.muted, 1.45);
+    y += 4;
+    // Stacked bars: medicines and supplements, then food; dashed reference; dark line for the prescribed amount.
+    const weekly = ia.days.length > 120;
+    const rows = weekly ? s.weeks.map((w) => ({ date: w.week, a: w.medAvg, b: w.foodAvg, pr: null })) : ia.days.map((d) => ({ date: d.date, a: d.medMg, b: d.foodMg, pr: d.prescribed }));
+    const hasPr = rows.some((r) => r.pr > 0);
+    const hi = Math.max(ia.ref, ...rows.map((r) => r.a + r.b), ...rows.map((r) => r.pr || 0));
+    const stepV = hi > 40 ? 10 : hi > 16 ? 5 : 2; const ymax = Math.ceil((hi * 1.08) / stepV) * stepV;
+    h3(weekly ? 'Iron, week by week (average a day)' : 'Iron each day', 52);
+    { const height = 42; ensure(height + 6); const x0 = ML + 12; const cw = CW - 12; const top = y + 2; const bot = y + height - 6; const n = rows.length; const sw = cw / n;
+      const py = (v) => top + (1 - Math.min(v, ymax) / ymax) * (bot - top);
+      doc.setLineWidth(0.15); font('sans', 'normal', 7, C.muted);
+      for (let t = 0; t <= ymax + 0.001; t += stepV) { doc.setDrawColor(...C.line); doc.line(x0, py(t), x0 + cw, py(t)); doc.text(`${t}`, x0 - 2, py(t), { baseline: 'middle', align: 'right' }); }
+      doc.text('mg', x0 - 2, top - 3, { baseline: 'middle', align: 'right' });
+      const bw = Math.max(0.6, Math.min(5.5, sw * 0.7));
+      rows.forEach((r, k) => { const xx = x0 + k * sw + (sw - bw) / 2; const ya = py(r.a); doc.setFillColor(...C.terra); if (r.a > 0) doc.rect(xx, ya, bw, bot - ya, 'F'); const yb = py(r.a + r.b); doc.setFillColor(...FOOD); if (r.b > 0) doc.rect(xx, yb, bw, ya - yb, 'F'); });
+      if (hasPr) { doc.setDrawColor(...C.deep); doc.setLineWidth(0.45); let prev = null; rows.forEach((r, k) => { if (r.pr == null) { prev = null; return; } const pt = [x0 + k * sw, py(r.pr)]; const pt2 = [x0 + (k + 1) * sw, py(r.pr)]; if (prev && Math.abs(prev[1] - pt[1]) > 0.01) doc.line(prev[0], prev[1], pt[0], pt[1]); doc.line(pt[0], pt[1], pt2[0], pt2[1]); prev = pt2; }); }
+      doc.setDrawColor(...C.deep); doc.setLineWidth(0.35); doc.setLineDashPattern([1.4, 1.1], 0); doc.line(x0, py(ia.ref), x0 + cw, py(ia.ref)); doc.setLineDashPattern([], 0);
+      doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(x0, bot, x0 + cw, bot);
+      font('sans', 'normal', 7, C.muted); const marks = n === 1 ? [0] : n < 3 ? [0, n - 1] : [0, Math.floor((n - 1) / 2), n - 1];
+      marks.forEach((k) => doc.text(shortDate(rows[k].date), k === 0 ? x0 : k === n - 1 ? x0 + cw : x0 + k * sw + sw / 2, bot + 1.6, { baseline: 'top', align: k === 0 ? 'left' : k === n - 1 ? 'right' : 'center' }));
+      y += height; }
+    { ensure(6); const items = [[C.terra, 'Medicines and supplements'], [FOOD, 'Food (estimate)']]; let xx = ML; font('sans', 'normal', 8, C.muted);
+      items.forEach(([c, t]) => { doc.setFillColor(...c); doc.rect(xx, y + 0.6, 3, 3, 'F'); doc.text(t, xx + 4.5, y, { baseline: 'top' }); xx += 9 + doc.getTextWidth(t); });
+      doc.setDrawColor(...C.deep); doc.setLineWidth(0.35); doc.setLineDashPattern([1.4, 1.1], 0); doc.line(xx, y + 2, xx + 6, y + 2); doc.setLineDashPattern([], 0); doc.text('Reference', xx + 8, y, { baseline: 'top' }); xx += 14 + doc.getTextWidth('Reference');
+      if (hasPr) { doc.setLineWidth(0.45); doc.line(xx, y + 2, xx + 6, y + 2); doc.text('Prescribed amount', xx + 8, y, { baseline: 'top' }); }
+      y += 9; }
+    // Where it came from
+    if (s.sources.length) {
+      h3('Where it came from', 30);
+      const top = s.sources.slice(0, 7); const rest = s.sources.slice(7); if (rest.length) top.push({ kind: 'food', src: `${rest.length} other${rest.length === 1 ? '' : 's'}`, mg: rest.reduce((t, x) => t + x.mg, 0), pct: rest.reduce((t, x) => t + x.pct, 0) });
+      const lw = 52; const bmax = CW - lw - 34; const mx = Math.max(...top.map((x) => x.mg), 0.001);
+      for (const x of top) { ensure(6); font('sans', 'normal', 9, C.deep); doc.text(clean(x.src).slice(0, 30), ML, y, { baseline: 'top' }); doc.setFillColor(...(x.kind === 'med' ? C.terra : FOOD)); doc.roundedRect(ML + lw, y + 0.6, Math.max(0.8, (x.mg / mx) * bmax), 3.2, 1, 1, 'F'); font('sans', 'normal', 8.5, C.muted); doc.text(`${x.pct}%  ·  ${f1(x.mg)} mg`, ML + lw + Math.max(0.8, (x.mg / mx) * bmax) + 2.5, y + 0.2, { baseline: 'top' }); y += 5.6; }
+      y += 4;
+    }
+    // Week by week
+    if (s.weeks.length > 1) {
+      h3('Week by week', 24);
+      const wc = [ML, ML + 32, ML + 50, ML + 82, ML + 116, ML + 146];
+      const whead = () => { font('sans', 'bold', 8, C.muted); ['Week of', 'Days', 'Average a day', 'Medicines', 'Food (about)', 'Doses given'].forEach((t, k) => doc.text(t, wc[k], y, { baseline: 'top' })); y += 4.6; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(ML, y - 0.8, W - MR, y - 0.8); };
+      whead();
+      for (const w of s.weeks) { if (ensure(5.4)) whead(); font('sans', 'normal', 9, C.deep); doc.text(shortDate(w.week), wc[0], y, { baseline: 'top' }); doc.text(String(w.days), wc[1], y, { baseline: 'top' }); font('sans', 'bold', 9, C.deep); doc.text(`${f1(w.avg)} mg`, wc[2], y, { baseline: 'top' }); font('sans', 'normal', 9, C.deep); doc.text(`${f1(w.medAvg)} mg`, wc[3], y, { baseline: 'top' }); doc.text(ia.food ? `${f1(w.foodAvg)} mg` : '-', wc[4], y, { baseline: 'top' }); doc.text(w.due ? `${w.given} of ${w.due}` : '-', wc[5], y, { baseline: 'top' }); y += 5.4; }
+      y += 6;
+    }
+    if (ia.labs.length) { h3('Iron blood tests', 40); write('Normal ranges are the ones entered from each report.', ML, CW, 'serif', 'italic', 9, C.muted, 1.45); y += 3; for (const ls of ia.labs) labBlock(ls); }
+    const notes = [];
+    if (s.missedDays.length) notes.push(`Doses not given or not ticked off on ${s.missedDays.length} day${s.missedDays.length === 1 ? '' : 's'}: ${s.missedDays.slice(0, 10).map(shortDate).join(', ')}${s.missedDays.length > 10 ? ` and ${s.missedDays.length - 10} more` : ''}.`);
+    if (s.doses) notes.push(`Milk or dairy within 2 hours of an iron dose on ${s.milkDays.length} day${s.milkDays.length === 1 ? '' : 's'}. Iron medicine is best given 2 hours apart from milk.`);
+    if (s.doses) notes.push(`${s.withC} of ${s.doses} doses were given within an hour of a vitamin C supplement or fruit, which helps iron be absorbed.`);
+    if (ia.food) notes.push(`Food iron is an estimate from typical small child serves${s.unsure ? `; ${s.unsure} food${s.unsure === 1 ? '' : 's'} marked "not sure how much" counted as half a serve` : ''}. Only food logged in the app is counted.`);
+    if (s.unknown) notes.push('Some iron doses have no amount per dose set, so they count as 0 mg in the totals.');
+    if (notes.length) { h3('Good to know', 20); bullets(notes); }
+    y += 4;
+  }
+
   // ---------- other areas, as charts (Overview) ----------
   for (const ar of data.areaCharts || []) {
     ensure(62); h2(ar.label);
@@ -325,69 +442,20 @@ export async function buildPdf(data, h) {
   }
 
   // ---------- blood tests ----------
-  const series = h.labSeries(data.entries);
+  const ironLabNames = new Set(((data.ironA && data.ironA.labs) || []).map((s) => s.name.toLowerCase()));
+  const series = h.labSeries(data.labSrc || data.entries).filter((s) => !ironLabNames.has(s.name.toLowerCase()));
   if (data.opts.labs && series.length) {
     ensure(60);
     h2('Blood test results');
     write('Normal ranges are the ones entered from each report. Results outside them are marked.', ML, CW, 'serif', 'italic', 9, C.muted, 1.45);
     y += 4;
     const cols = [ML, ML + 42, ML + 86, ML + 136];
-    for (const s of series) {
-      const pts = s.points; const numeric = pts.filter((p) => isFinite(p.num));
-      const chartH = numeric.length >= 2 ? 36 : 0;
-      const need = 8 + 6 + pts.length * 5.4 + chartH + 8;
-      ensure(need <= H - MB - MT ? need : 30);
-      font('sans', 'bold', 10.5, C.deep); doc.text(clean(`${s.name}${s.unit ? ` (${s.unit})` : ''}`), ML, y, { baseline: 'top' }); y += 6.5;
-      font('sans', 'bold', 8, C.muted);
-      ['Date', 'Result', 'Normal range', ''].forEach((t, i) => doc.text(t, cols[i], y, { baseline: 'top' }));
-      y += 4.6; doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(ML, y - 0.8, W - MR, y - 0.8);
-      for (const p of pts) {
-        if (ensure(5.4)) { font('sans', 'bold', 8, C.muted); }
-        font('sans', 'normal', 9, C.deep);
-        doc.text(shortDate(p.date), cols[0], y, { baseline: 'top' });
-        doc.text(clean(`${p.value} ${p.unit || ''}`), cols[1], y, { baseline: 'top' });
-        doc.text(clean(h.labRange(p) || '-'), cols[2], y, { baseline: 'top' });
-        if (p.flag) { font('sans', 'bold', 9, p.flag === 'ok' ? C.sage : C.alert); doc.text(p.flag === 'low' ? '↓ Low' : p.flag === 'high' ? '↑ High' : 'In range', cols[3], y, { baseline: 'top' }); }
-        y += 5.4;
-      }
-      if (chartH) {
-        y += 2; ensure(chartH);
-        const cx0 = ML; const cw = CW - 16; const top = y + 4; const bot = y + chartH - 8;
-        const lo = h.labNum(s.latest.low); const hi = h.labNum(s.latest.high);
-        const { vmin, vmax, showLo, showHi } = h.labDomain(numeric.map((p) => p.num), lo, hi);
-        const t0 = parse(numeric[0].date); const t1 = parse(numeric[numeric.length - 1].date);
-        const px = (d) => (t1 === t0 ? cx0 + cw / 2 : cx0 + ((parse(d) - t0) / (t1 - t0)) * cw);
-        const py = (v) => top + (1 - (v - vmin) / (vmax - vmin)) * (bot - top);
-        const bandShown = (isFinite(lo) && (showLo || lo < vmin)) || (isFinite(hi) && (showHi || hi > vmax));
-        if (bandShown && !(isFinite(lo) && lo > vmax) && !(isFinite(hi) && hi < vmin)) {
-          const yt = isFinite(hi) && showHi ? py(hi) : top - 3; const yb = isFinite(lo) && showLo ? py(lo) : bot;
-          doc.setFillColor(234, 243, 235); doc.rect(cx0, yt, cw, Math.max(0.5, yb - yt), 'F');
-        }
-        font('sans', 'normal', 7.5, C.muted);
-        if (isFinite(hi)) { if (showHi) doc.text(clean(s.latest.high), cx0 + cw + 2, py(hi), { baseline: 'middle' }); else if (hi > vmax) doc.text(clean(`↑ ${s.latest.high}`), cx0 + cw + 2, top - 1, { baseline: 'middle' }); }
-        if (isFinite(lo)) { if (showLo) doc.text(clean(s.latest.low), cx0 + cw + 2, py(lo), { baseline: 'middle' }); else if (lo < vmin) doc.text(clean(`↓ ${s.latest.low}`), cx0 + cw + 2, bot - 1, { baseline: 'middle' }); }
-        doc.setDrawColor(...C.line); doc.setLineWidth(0.2); doc.line(cx0, bot, cx0 + cw, bot);
-        doc.setDrawColor(...C.terra); doc.setLineWidth(0.6);
-        for (let i = 1; i < numeric.length; i++) doc.line(px(numeric[i - 1].date), py(numeric[i - 1].num), px(numeric[i].date), py(numeric[i].num));
-        numeric.forEach((p) => {
-          doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.5);
-          doc.setFillColor(...(p.flag === 'low' || p.flag === 'high' ? C.alert : C.terra));
-          doc.circle(px(p.date), py(p.num), 1.2, 'FD');
-        });
-        const last = numeric[numeric.length - 1];
-        font('sans', 'bold', 8, C.deep); doc.text(clean(last.value), px(last.date) - 1.5, py(last.num) - 2.2, { align: 'right' });
-        font('sans', 'normal', 7.5, C.muted);
-        doc.text(shortDate(numeric[0].date), cx0, bot + 2, { baseline: 'top' });
-        doc.text(shortDate(last.date), cx0 + cw, bot + 2, { baseline: 'top', align: 'right' });
-        y += chartH;
-      }
-      y += 6;
-    }
+    for (const s of series) labBlock(s);
     y += 2;
   }
 
   // ---------- entries ----------
-  const nothingElse = !(data.sections || []).length && !sa && !(data.areaCharts || []).length;
+  const nothingElse = !(data.sections || []).length && !sa && !(data.areaCharts || []).length && !(ia && ia.days.length);
   if (data.entries.length || nothingElse) h2(data.entries.length < (data.sleepSrc || data.entries).length ? `Other log entries (${data.entries.length})` : `Log entries (${data.entries.length})`);
   const flaggedLab = (e) => Array.isArray(e.results) && e.results.some((r) => /low|high/.test(h.labFlag(r)));
   const sevColor = (e) => (e.cat === 'win' ? C.terra : e.cat === 'sleep' && !e.sev ? C.lav : !e.sev && !h.noConcern({ cat: e.cat, sev: 1 }) ? [232, 197, 168] : e.cat === 'bloodtest' ? (flaggedLab(e) ? C.alert : C.sage) : e.cat === 'supplement' ? C.sky : e.sev === 3 ? C.alert : e.sev === 2 ? C.gold : C.sage);

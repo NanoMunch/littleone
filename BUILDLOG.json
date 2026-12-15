@@ -1,5 +1,5 @@
 {
-  "version": "1.41.0",
+  "version": "1.42.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -240,6 +240,10 @@
     {
       "date": "2026-12-13",
       "notes": "1.41.0 Simple version for a partner: Today shows one short 'Please log today' list (wake-up and bedtime, medicines due, lunch on school days, how the day went; every meal and time with people optional), four big buttons and History. One tap per item, Undo, progress, and 'All logged for today' when done. Items logged by anyone tick off. Set in Settings, Simple version, by the name they use in the app; it reaches their phone through sync. Preview on your own phone; they can switch to the full app and back. Sync now keeps the newer food, school and simple settings when the whole profile changes."
+    },
+    {
+      "date": "2026-12-15",
+      "notes": "1.42.0 Iron tracking: an Iron today card adds up iron from iron medicines and supplements (iron per dose set once on the plan) and food (rough amounts per small child's serve, from the WA Health iron diet sheet; Not sure counts as half a serve), against the recommended daily intake for their age (10 mg for 4 to 8, NHMRC). Tips when milk is within 2 hours of a dose; asks once after a new iron blood test whether to keep tracking; on/off, food and reference in Settings, What I track. New foods: fortified cereal, leafy greens, dried fruit. Reports: Quick reports (Iron, Sleep, Everything) and an Iron section with daily stacked chart, reference and prescribed lines, sources, week by week, iron blood tests and good-to-know notes. Fix: blood test charts were missing from Overview reports."
     }
   ]
 }

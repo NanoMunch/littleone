@@ -1,5 +1,5 @@
 {
-  "version": "1.42.0",
+  "version": "1.42.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -244,6 +244,10 @@
     {
       "date": "2026-12-15",
       "notes": "1.42.0 Iron tracking: an Iron today card adds up iron from iron medicines and supplements (iron per dose set once on the plan) and food (rough amounts per small child's serve, from the WA Health iron diet sheet; Not sure counts as half a serve), against the recommended daily intake for their age (10 mg for 4 to 8, NHMRC). Tips when milk is within 2 hours of a dose; asks once after a new iron blood test whether to keep tracking; on/off, food and reference in Settings, What I track. New foods: fortified cereal, leafy greens, dried fruit. Reports: Quick reports (Iron, Sleep, Everything) and an Iron section with daily stacked chart, reference and prescribed lines, sources, week by week, iron blood tests and good-to-know notes. Fix: blood test charts were missing from Overview reports."
+    },
+    {
+      "date": "2026-12-16",
+      "notes": "1.42.1 Fix: supplement amounts given as a plain number (\"2\"), \"2x\", \"½ tablet\", \"two chews\" and other counting words (pieces, softgels, bites and more) now multiply the label strength. Before, only amounts like \"2 gummies\" did, so a plain \"2\" counted as one. Totals, upper-level checks, iron and reports recalculate from what was saved, so past entries are corrected too. A bare number for a liquid still counts as the whole amount. The amount field now shows how it's counted, for example \"Counted as 2: Iron 5 mg in total\", in the log form and the medicine plan."
     }
   ]
 }

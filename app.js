@@ -4,7 +4,7 @@ import { startTour, endTour } from './tour.js';
 import { getAllEntries, putEntries, kvGet, kvSet, kvDel, clearDemo } from './db.js';
 import * as Sync from './sync.js';
 import { PRODUCTS, productFor, scaledNutrients, productDose, fmtAmount, standardUnits } from './products.js';
-import { AGE_GROUPS, dayCheck, fmtNum } from './nutrients.js';
+import { AGE_GROUPS, dayCheck, fmtNum, doseCount, entryNutrients, LIMITS, isLiquidName } from './nutrients.js';
 import { WHAT, WHY, REPAIR, CUP, CUP_TAGS, SUPPORT, tipsFor, cupTips, momentSummary, childLink, cupLink } from './me.js';
 import { cleanHome, mergeHome, variantFor, stepStatus, routineWeek, occurrences, upcoming, followUps, reminders, apptIcs, carerView, tickId, REPEATS } from './home.js';
 import { DETAILS, DETAIL_NUMS, cleanDetail, cleanNum, hasDetail as hasMoment, detailText, detailTitle, momentCards, tallyStats, tallyNotes } from './moments.js';
@@ -18,7 +18,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.42.0';
+export const APP_VERSION = '1.42.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2791,9 +2791,9 @@ function renderExtra(el) {
   else if (st.cat === 'health') html = `<div class="row2">${inp('temp', 'Temperature (°C)', 'inputmode="decimal" placeholder="e.g. 38.2"')}</div>`;
   else if (st.cat === 'growth') html = `<div class="row2">${inp('height', 'Height (cm)', 'inputmode="decimal" placeholder="e.g. 104.5"')}${inp('weight', 'Weight (kg)', 'inputmode="decimal" placeholder="e.g. 17.2"')}</div><p class="hint">Either one is fine. Measuring without shoes, in light clothes, at about the same time of day keeps results comparable.</p>`;
   else if (ITEM_LABEL[st.cat] && st.mode === 'new' && st.batch.length >= 2) html = `${savedHTML(st)}${batchHTML(st, uid)}`;
-  else if (st.cat === 'medication') html = `${savedHTML(st)}${inp('med', 'Medicine', 'placeholder="e.g. Paracetamol"')}${inp('dose', 'Dose', 'placeholder="e.g. 7.5 mL"')}${contentsHTML(st, uid)}`;
+  else if (st.cat === 'medication') html = `${savedHTML(st)}${inp('med', 'Medicine', 'placeholder="e.g. Paracetamol"')}${inp('dose', 'Dose', 'placeholder="e.g. 7.5 mL"')}<p class="hint dose-hint" data-dose-hint aria-live="polite"></p>${contentsHTML(st, uid)}`;
   else if (st.cat === 'supplement' && st.product && PRODUCTS[st.product]) html = productFormHTML(st, uid, inp);
-  else if (st.cat === 'supplement') html = `${savedHTML(st)}${readyHTML()}${inp('med', 'Supplement', 'placeholder="e.g. Kids multivitamin gummy"')}${inp('dose', 'Amount given', 'placeholder="e.g. 2 gummies"')}${contentsHTML(st, uid)}`;
+  else if (st.cat === 'supplement') html = `${savedHTML(st)}${readyHTML()}${inp('med', 'Supplement', 'placeholder="e.g. Kids multivitamin gummy"')}${inp('dose', 'Amount given', 'placeholder="e.g. 2 gummies"')}<p class="hint dose-hint" data-dose-hint aria-live="polite"></p>${contentsHTML(st, uid)}`;
   else if (st.cat === 'bloodtest') html = labFormHTML(st, uid);
   else if (st.cat === 'sleep') {
     const k = st.sleepKind;
@@ -2860,7 +2860,22 @@ function checkHTML(res, o) {
   return `<div class="scheck">${o.title === false ? '' : `<span class="label">Supplement check ${esc(dayWord(o.date))}</span>`}${lines.join('')}${all}
     <p class="hint">${isHelper() ? `Counts only the supplements and medicines you've logged here, not what ${esc(S.profile.childName || 'your child')}'s parents have logged, and not food.` : 'Counts supplements and medicines logged in Little One, not food.'} Upper levels are from Australia's Nutrient Reference Values for everyday intake (${age}). A doctor may prescribe more on purpose, such as iron for low ferritin, so follow their advice, and ask your GP or pharmacist if you're unsure.</p></div>`;
 }
+// Shows how an amount is counted against the label strengths, so "2" for gummies is visibly 2 of them.
+function doseHintText(dose, med, contents) {
+  const cs = (contents || []).filter((c) => c && String(c.name || '').trim() && String(c.amount || '').trim());
+  dose = String(dose || '').trim(); if (!cs.length || !dose) return '';
+  const c = doseCount(dose, med);
+  const list = entryNutrients({ med, dose, contents: cs }).filter((x) => !x.unknown).map((x) => { const l = LIMITS.find((y) => y.key === x.key); return `${l.label} ${fmtNum(x.amount)} ${l.unit}`; }).join(', ');
+  if (c.n !== 1) return `Counted as ${fmtNum(c.n)}, so each strength is multiplied by ${fmtNum(c.n)}${list ? `: ${list} in total` : ''}.`;
+  if (/^\d+(?:[.,]\d+)?$/.test(dose) && isLiquidName(med)) return `A liquid, so the strengths are for the whole amount given${list ? `: ${list}` : ''}.`;
+  return list ? `Counted as one dose: ${list}.` : '';
+}
+function refreshDoseHint(el) {
+  const h = $('[data-dose-hint]', el); const st = el._st; if (!h || !st) return;
+  h.textContent = doseHintText(st.extra.dose, st.extra.med, st.contents);
+}
 function refreshCheck(el) {
+  refreshDoseHint(el);
   const box = $('[data-check]', el); if (!box) return;
   const st = el._st; const date = $('[data-f="date"]', el).value || today();
   const res = dayCheck([...checkEntriesFor(date, st.id), ...pendingEntries(el)], nrvAge());
@@ -5611,7 +5626,7 @@ function openMedSheet(id) {
     <div class="field"><span class="label">Type</span><div class="chips">${[['medicine', 'Medicine'], ['supplement', 'Supplement']].map(([k, l]) => `<button type="button" class="chip" data-mkindp="${k}" aria-pressed="${kind === k}">${l}</button>`).join('')}</div></div>
     ${saved.length ? `<div class="field"><span class="label">Fill in from a saved item</span><div class="chips">${saved.map((x, i) => `<button type="button" class="chip" data-mpick="${i}" aria-pressed="${!!(item && item.med === x.med && item.dose === x.dose)}">${esc([x.med, x.dose].filter(Boolean).join(', '))}</button>`).join('')}</div><p class="hint">Uses the name, amount and what's in it from your log.</p></div>` : ''}
     <div class="field"><label class="label" for="mp-name">Name</label><input class="input" id="mp-name" maxlength="60" autocomplete="off" placeholder="e.g. Melatonin" value="${esc(cur ? cur.name : '')}"></div>
-    <div class="field"><label class="label" for="mp-dose">Dose</label><input class="input" id="mp-dose" maxlength="60" autocomplete="off" placeholder="e.g. 2 mg" value="${esc(cur ? cur.dose : '')}"></div>
+    <div class="field"><label class="label" for="mp-dose">Dose</label><input class="input" id="mp-dose" maxlength="60" autocomplete="off" placeholder="e.g. 2 mg" value="${esc(cur ? cur.dose : '')}"><p class="hint dose-hint" id="mp-dose-hint" aria-live="polite"></p></div>
     ${cur ? `<div class="field" id="mp-changewrap"><label class="label" for="mp-changed">If the dose changed, from</label><input class="input" type="date" id="mp-changed" max="${today()}" value="${today()}"><p class="hint">Used only when you change the dose above. The change is marked on your charts.</p></div>` : ''}
     ${ironOn() || (cur && (cur.ironMg > 0 || IRON_RE.test(cur.name))) ? `<div class="field"><label class="label" for="mp-iron">Iron in each dose (mg, optional)</label><input class="input" id="mp-iron" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="${cur && cur.ironMg ? cur.ironMg : ''}" placeholder="e.g. 12"><p class="hint">Use the elemental iron on the label (for example 6 mg in each ml) times the ml in each dose. Your pharmacist can help. Used for the iron totals.</p></div>` : ''}
     <div class="field"><span class="label">Times each day</span><div class="row2 time-grid">${timeInputs}</div><p class="hint">Leave all blank for "as needed".</p></div>
@@ -5630,10 +5645,12 @@ function openMedSheet(id) {
     <button type="button" class="btn primary block" data-act="mp-save">${cur ? 'Save changes' : 'Add'}</button>
     ${cur ? `${!cur.end ? '<button type="button" class="btn ghost block mt10" data-act="mp-stop">Stopped taking it</button>' : '<button type="button" class="btn ghost block mt10" data-act="mp-resume">Started again</button>'}<button type="button" class="btn danger block mt10" data-act="mp-del">Remove from the list</button>` : ''}`, {
     onMount: (b) => {
+      const doseHint = () => { const h = $('#mp-dose-hint', b); if (h) h.textContent = item ? doseHintText($('#mp-dose', b).value, $('#mp-name', b).value || item.med, item.contents) : ''; };
+      doseHint(); $('#mp-dose', b).addEventListener('input', doseHint); $('#mp-name', b).addEventListener('input', doseHint);
       drawBk(b);
       b.onclick = async (ev) => {
         const btn = ev.target.closest('button'); if (!btn) return;
-        if (btn.dataset.mpick) { item = saved[+btn.dataset.mpick]; $('#mp-name', b).value = item.med; $('#mp-dose', b).value = item.dose; $$('[data-mpick]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); return; }
+        if (btn.dataset.mpick) { item = saved[+btn.dataset.mpick]; $('#mp-name', b).value = item.med; $('#mp-dose', b).value = item.dose; doseHint(); $$('[data-mpick]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); return; }
         if (btn.dataset.bkadd) { const x = saved[+btn.dataset.bkadd]; if (backups.length < 4 && !backups.some((y) => y.med === x.med && y.dose === x.dose)) backups.push(x); drawBk(b); return; }
         if (btn.dataset.bkdel) { backups.splice(+btn.dataset.bkdel, 1); drawBk(b); return; }
         if (btn.dataset.mkindp) { kind = btn.dataset.mkindp; $$('[data-mkindp]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); return; }

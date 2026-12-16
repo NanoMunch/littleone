@@ -1156,3 +1156,4 @@ button.sl-t { cursor: pointer; }
 .ir-fo[aria-pressed="true"] { border-color: var(--terracotta); background: var(--blush-bg, #fdf3ee); }
 :root[data-mode="dark"] .ir-fo[aria-pressed="true"] { background: rgba(194, 96, 60, .18); }
 :root[data-mode="dark"] .ir-ref, :root[data-mode="dark"] .ir-dash, :root[data-mode="dark"] .ir-wref { border-color: #f0e6dc; background: #f0e6dc; }
+.dose-hint { margin: 6px 2px 14px; } .dose-hint:empty { display: none; }

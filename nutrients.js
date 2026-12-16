@@ -32,7 +32,13 @@ const LIMIT = Object.fromEntries(LIMITS.map((l) => [l.key, l]));
 const VITC_RE = /vitamin\s*c\b|vit\.?\s*c\b|ascorbic/i;
 
 const AMOUNT_RE = /(\d+(?:[.,]\d+)?)\s*(mg|µg|μg|ug|mcg|g|iu)(?![a-z])/i;
-const COUNT_RE = /^\s*(\d+(?:[.,]\d+)?)\s*(gumm(?:y|ies)|tablets?|tabs?|capsules?|caps?|chews?|chewables?|drops?|sachets?|pills?|lozenges?|sprays?|pumps?|squares?|scoops?)\b/i;
+// Counting words: label strengths are per one of these.
+const UNIT_RE = /^(gumm(?:y|ies)|tablets?|tabs?|capsules?|caps?|chews?|chewables?|drops?|sachets?|pills?|lozenges?|sprays?|pumps?|squares?|scoops?|pieces?|pcs?|softgels?|pastilles?|melts?|wafers?|bites?|bears?|sticks?|doses?|serves?|servings?|lollies|lolly)\b/i;
+const FRAC = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5, 'half a': 0.5, 'half an': 0.5 };
+const NUM_RE = /^(?:x|×)?\s*(\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?\s*[½¼¾⅓⅔]?|[½¼¾⅓⅔]|half(?:\s+an?)?|one|two|three|four|five|six|an?)(?![a-wyz0-9])\s*(?:x|×)?\s*(.*)$/i;
+// A liquid's amount ("5") is a volume, not a count, so its label strength is for the whole amount given.
+const LIQUID_RE = /liquid|syrup|solution|suspension|mixture|elixir|tonic|\boil\b|juice/i;
 
 export function fmtNum(v) {
   if (!isFinite(v)) return '';
@@ -50,17 +56,29 @@ export function toUnit(lim, text) {
   return lim.unit === 'mg' ? mg : mg * 1000;
 }
 
-// "2 gummies" -> 2 (label strengths are per gummy, drop or tablet). Anything else counts as one dose.
-export function doseCount(dose) {
-  const m = COUNT_RE.exec(String(dose || ''));
-  return m ? { n: parseFloat(m[1].replace(',', '.')), text: `${m[1]} ${m[2]}` } : { n: 1, text: '' };
+// How many of the thing was given, since label strengths are per gummy, drop or tablet: "2 gummies", "2", "2x",
+// "½ tablet", "two chews". A volume or weight ("5 ml", "1 tsp") counts as one, as does a bare number for a liquid.
+export const isLiquidName = (name) => LIQUID_RE.test(String(name || ''));
+export function doseCount(dose, name = '') {
+  const s = String(dose || '').trim().replace(/\s+/g, ' ');
+  const m = NUM_RE.exec(s); if (!m) return { n: 1, text: '' };
+  const tok = m[1].toLowerCase().replace(/\s+/g, ' '); const rest = m[2].trim();
+  let v;
+  if (/\//.test(tok)) { const [a, b] = tok.split('/').map((x) => parseFloat(x)); v = b ? a / b : NaN; }
+  else if (WORDS[tok] != null) v = WORDS[tok];
+  else if (FRAC[tok]) v = FRAC[tok];
+  else { const f = tok.match(/[½¼¾⅓⅔]$/); v = parseFloat(tok.replace(',', '.')) + (f ? FRAC[f[0]] : 0); }
+  if (!(v > 0) || v > 100) return { n: 1, text: '' };
+  if (!rest) return LIQUID_RE.test(name) ? { n: 1, text: '' } : { n: v, text: m[1].trim() };
+  const u = UNIT_RE.exec(rest); if (!u) return { n: 1, text: '' };
+  return { n: v, text: `${m[1].trim()} ${u[1]}` };
 }
 
 // Nutrients in one entry. `contents` should already be totals for ready-made products (multiplier 1).
 export function entryNutrients(e) {
   const out = [];
   const contents = Array.isArray(e.contents) ? e.contents : [];
-  const mult = e.product ? { n: 1, text: '' } : doseCount(e.dose);
+  const mult = e.product ? { n: 1, text: '' } : doseCount(e.dose, e.med);
   for (const c of contents) {
     const lim = LIMITS.find((l) => l.re.test(c.name || '')); if (!lim) continue;
     const v = toUnit(lim, c.amount);

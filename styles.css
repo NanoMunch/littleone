@@ -1157,3 +1157,4 @@ button.sl-t { cursor: pointer; }
 :root[data-mode="dark"] .ir-fo[aria-pressed="true"] { background: rgba(194, 96, 60, .18); }
 :root[data-mode="dark"] .ir-ref, :root[data-mode="dark"] .ir-dash, :root[data-mode="dark"] .ir-wref { border-color: #f0e6dc; background: #f0e6dc; }
 .dose-hint { margin: 6px 2px 14px; } .dose-hint:empty { display: none; }
+.count-step { display: flex; align-items: center; gap: 12px; } .count-step .chip { min-width: 44px; min-height: 44px; font-size: 1.2rem; justify-content: center; } .count-step output { min-width: 2ch; text-align: center; font-size: 1.15rem; font-weight: 600; }

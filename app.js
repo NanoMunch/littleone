@@ -18,7 +18,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.43.0';
+export const APP_VERSION = '1.43.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -592,7 +592,7 @@ function openWithSheet(cur, kind) {
     <div class="field"><label class="label" for="wp-mins">Or minutes</label><input class="input" id="wp-mins" type="number" inputmode="numeric" min="0" max="1440" value="${c && !c.end && c.mins ? c.mins : ''}" placeholder="e.g. 20"></div>
     <div class="field"><label class="label" for="wp-note">Note (optional)</label><input class="input" id="wp-note" maxlength="200" autocomplete="off" value="${esc(c ? c.note : '')}"></div>
     <div class="actions"><button type="button" class="btn primary" data-act="wp-save">Save</button>${c ? '<button type="button" class="btn ghost" data-act="wp-del">Delete</button>' : ''}</div>`);
-  let kind0 = k0; const b = $('#sheet-body');
+  let kind0 = k0; const b = $('#sheet-body'); b.oncount = null;
   b.onclick = async (ev) => {
     const w = ev.target.closest('[data-wpwho]'); const kk = ev.target.closest('[data-wpkind]'); const a = ev.target.closest('[data-act]');
     if (w) { $('#wp-who', b).value = w.dataset.wpwho; return; }
@@ -633,18 +633,30 @@ export function renderEatCard() {
     } else if (a) openMealSheet(null, a.dataset.eatadd); else if (ed) openMealSheet(S.entries.get(ed.dataset.eatedit));
   };
 }
+// "How many": a stepper for 2 slices, 2 eggs and so on.
+function countHTML(id, v, label, hint) {
+  return `<div class="field"><span class="label">${esc(label)}</span><div class="count-step" data-count="${id}"><button type="button" class="chip" data-cstep="-1" aria-label="One fewer">−</button><output id="${id}" data-v="${v}">${fmtNum(v)}</output><button type="button" class="chip" data-cstep="1" aria-label="One more">+</button></div>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}</div>`;
+}
+const countVal = (b, id) => { const o = $(`#${id}`, b); return o ? +o.dataset.v || 1 : 1; };
+function countClick(ev, b) {
+  const s = ev.target.closest('[data-cstep]'); if (!s) return false;
+  const o = $('output', s.closest('[data-count]')); const v = Math.max(1, Math.min(12, Math.round((+o.dataset.v || 1) + +s.dataset.cstep)));
+  o.dataset.v = v; o.textContent = fmtNum(v); if (typeof b.oncount === 'function') b.oncount(); return true;
+}
 function openMealSheet(cur, kind) {
   const k0 = cur ? cur.kind : (kind === 'snack' ? 'snack' : 'meal'); let portion = cur ? cur.portion : 'most';
   openSheet(cur ? 'Edit meal' : 'Meal or snack', `
     <div class="field"><span class="label">Type</span><div class="chips">${[['meal', 'Meal'], ['snack', 'Snack']].map(([k, l]) => `<button type="button" class="chip" data-mkind="${k}" aria-pressed="${k === k0}">${l}</button>`).join('')}</div></div>
-    ${foodCfg().mode !== 'off' ? `<div class="field"><span class="label">What was in it</span><div class="chips" id="ml-foods">${Object.entries(allFoods(foodCfg())).map(([k, f]) => `<button type="button" class="chip" data-mfood="${esc(k)}" aria-pressed="${!!(cur && (cur.foods || []).includes(k))}">${esc(f.name)}</button>`).join('')}</div>${foodCfg().mode === 'detailed' ? `<div class="row2 mt10"><input class="input" id="ml-serves" type="number" inputmode="decimal" min="0" step="0.5" value="${cur && cur.serves ? cur.serves : ''}" placeholder="Serves (default 1)" aria-label="Serves"></div>` : ''}<p class="hint">Rough picture only. Add your own foods in Settings, Food logging.</p></div>` : ''}
+    ${foodCfg().mode !== 'off' ? `<div class="field"><span class="label">What was in it</span><div class="chips" id="ml-foods">${Object.entries(allFoods(foodCfg())).map(([k, f]) => `<button type="button" class="chip" data-mfood="${esc(k)}" aria-pressed="${!!(cur && (cur.foods || []).includes(k))}">${esc(f.name)}</button>`).join('')}</div><p class="hint">Rough picture only. Add your own foods in Settings, Food logging.</p></div>` : ''}
     <div class="field"><label class="label" for="ml-title">What (optional)</label><input class="input" id="ml-title" maxlength="60" autocomplete="off" value="${esc(cur ? cur.title : '')}" placeholder="e.g. Pasta"></div>
     <div class="field"><label class="label" for="ml-time">Time</label><input class="input" id="ml-time" type="time" value="${esc(cur ? cur.time : nowHHMM())}"></div>
+    ${foodCfg().mode !== 'off' ? countHTML('ml-n', cur && cur.serves > 0 ? cur.serves : 1, 'How many', 'For example 2 slices or 2 eggs. Each food above counts this many times.') : ''}
     <div class="field"><span class="label">How much was eaten</span><div class="chips">${Object.entries(PORTIONS).map(([k, l]) => `<button type="button" class="chip" data-mport="${k}" aria-pressed="${k === portion}">${l}</button>`).join('')}</div></div>
     <div class="field"><label class="label" for="ml-note">Note (optional)</label><input class="input" id="ml-note" maxlength="200" autocomplete="off" value="${esc(cur ? cur.notes : '')}"></div>
     <div class="actions"><button type="button" class="btn primary" data-act="ml-save">Save</button>${cur ? '<button type="button" class="btn ghost" data-act="ml-del">Delete</button>' : ''}</div>`);
   let kind0 = k0; const b = $('#sheet-body');
   b.onclick = async (ev) => {
+    if (countClick(ev, b)) return;
     const mf = ev.target.closest('[data-mfood]'); if (mf) { mf.setAttribute('aria-pressed', String(mf.getAttribute('aria-pressed') !== 'true')); return; }
     const mk = ev.target.closest('[data-mkind]'); const mp = ev.target.closest('[data-mport]'); const a = ev.target.closest('[data-act]');
     if (mk) { kind0 = mk.dataset.mkind; $$('[data-mkind]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === mk))); return; }
@@ -653,7 +665,7 @@ function openMealSheet(cur, kind) {
     if (a.dataset.act === 'ml-del' && cur) { await deleteActivity(cur); closeSheet(); afterDayLog(); return; }
     if (a.dataset.act !== 'ml-save') return;
     const now = Date.now(); const tm = $('#ml-time', b).value || nowHHMM();
-    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: today() }), cat: 'eat', updatedAt: now, kind: kind0, portion, unsure: cur && cur.unsure && portion === cur.portion ? true : undefined, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: +(($('#ml-serves', b) || {}).value) || 0, title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
+    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: today() }), cat: 'eat', updatedAt: now, kind: kind0, portion, unsure: cur && cur.unsure && portion === cur.portion ? true : undefined, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: countVal(b, 'ml-n') > 1 ? countVal(b, 'ml-n') : (cur && cur.serves > 0 && cur.serves < 1 ? cur.serves : 0), title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
     await saveActivity(e); closeSheet(); afterDayLog();
   };
 }
@@ -1674,7 +1686,7 @@ function ironWeekHTML() {
 }
 function openIronSheet() {
   const d = ironDays(today(), today())[0]; const ws = ironSummary(ironDays(addDays(today(), -6), today()));
-  const row = (i) => `<${i.kind === 'food' ? `button type="button" data-irf="${esc(i.id)}"` : 'div'} class="ir-src"><span class="ir-dot ${i.kind}"></span><span class="ir-n"><b>${esc(i.src)}</b><small>${esc([i.time ? fmtTime(i.time) : '', i.kind === 'food' ? (i.unsure ? 'not sure how much' : `ate ${(PORTIONS[i.portion] || '').toLowerCase()}`) : (i.late ? 'given late' : 'given')].filter(Boolean).join(' · '))}</small></span><span class="ir-mg">${esc(mgText(i.mg, i.kind === 'food'))}</span></${i.kind === 'food' ? 'button' : 'div'}>`;
+  const row = (i) => `<${i.kind === 'food' ? `button type="button" data-irf="${esc(i.id)}"` : 'div'} class="ir-src"><span class="ir-dot ${i.kind}"></span><span class="ir-n"><b>${i.serves > 1 ? `${fmtNum(i.serves)} × ` : ''}${esc(i.src)}</b><small>${esc([i.time ? fmtTime(i.time) : '', i.kind === 'food' ? (i.unsure ? 'not sure how much' : `ate ${(PORTIONS[i.portion] || '').toLowerCase()}`) : (i.late ? 'given late' : 'given')].filter(Boolean).join(' · '))}</small></span><span class="ir-mg">${esc(mgText(i.mg, i.kind === 'food'))}</span></${i.kind === 'food' ? 'button' : 'div'}>`;
   openSheet('Iron', `
     <div class="ir-sum"><span class="ir-big">${fmtNum(Math.round(d.total * 10) / 10)}<small> mg today</small></span><small>Reference: ${esc(ironRefText())}</small></div>
     ${d.items.length ? `<div class="card ir-list">${d.items.map(row).join('')}</div>` : '<p class="hint">Nothing with iron logged yet today.</p>'}
@@ -1701,16 +1713,19 @@ function openIronFood() {
   const list = [...Object.keys(IRON_FOOD).filter((k) => foods[k]), ...Object.keys(foods).filter((k) => !IRON_FOOD[k] && foodIron(k, foods))].map((k) => [k, foods[k].name, foodIron(k, foods)]).sort((x, y) => y[2].mg - x[2].mg);
   let pick = ''; let por = 'unsure';
   const ports = [['little', 'A little'], ['half', 'Half'], ['most', 'Most'], ['all', 'All'], ['unsure', 'Not sure']];
-  const est = () => { const f = pick && foodIron(pick, foods); return f ? f.mg * (por === 'unsure' ? 0.5 : PORTION_SHARE[por]) : 0; };
+  const est = () => { const f = pick && foodIron(pick, foods); return f ? f.mg * (por === 'unsure' ? 0.5 : PORTION_SHARE[por]) * countVal($('#sheet-body'), 'fo-n') : 0; };
   openSheet('Iron food', `<p class="hint">Pick what they had. Amounts are rough guides for a small child's serve.</p>
     <div class="ir-foods">${list.map(([k, n, f]) => `<button type="button" class="ir-fo" data-fo="${esc(k)}" aria-pressed="false"><span><b>${esc(n)}</b><small>${esc(f.serve)}</small></span><span class="ir-mg">about ${esc(fmtNum(f.mg))} mg</span></button>`).join('')}</div>
+    ${countHTML('fo-n', 1, 'How many', 'For example 2 slices of bread.')}
     <div class="field"><span class="label">How much did they eat?</span><div class="chips">${ports.map(([k, l]) => `<button type="button" class="chip" data-fp="${k}" aria-pressed="${k === por}">${l}</button>`).join('')}</div><p class="hint">Not sure counts as half a serve.</p></div>
     <div class="field"><label class="label" for="fo-time">Time</label><input class="input" id="fo-time" type="time" value="${nowHHMM()}"></div>
     <div class="actions sticky-save"><button type="button" class="btn primary" data-act="fo-save" disabled>Choose a food</button></div>
     <p class="hint"><button type="button" class="linkish" data-act="fo-own">Add your own food with iron from its label</button></p>`, {
     onMount: (b) => {
-      const sync = () => { const s = $('[data-act="fo-save"]', b); s.disabled = !pick; s.textContent = pick ? `Save · about ${fmtNum(Math.round(est() * 10) / 10)} mg` : 'Choose a food'; };
+      const sync = () => { const s = $('[data-act="fo-save"]', b); if (!s) return; s.disabled = !pick; s.textContent = pick ? `Save · about ${fmtNum(Math.round(est() * 10) / 10)} mg` : 'Choose a food'; };
+      b.oncount = sync;
       b.onclick = async (ev) => {
+        if (countClick(ev, b)) return;
         const fo = ev.target.closest('[data-fo]'); const fp = ev.target.closest('[data-fp]'); const a = ev.target.closest('[data-act]');
         if (fo) { pick = fo.dataset.fo; $$('[data-fo]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === fo))); sync(); return; }
         if (fp) { por = fp.dataset.fp; $$('[data-fp]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === fp))); sync(); return; }
@@ -1719,7 +1734,7 @@ function openIronFood() {
         if (a.dataset.act !== 'fo-save' || !pick) return;
         const time = $('#fo-time', b).value || nowHHMM(); const m = hmMin(time); const now = Date.now();
         const kind = (m >= 390 && m <= 570) || (m >= 690 && m <= 810) || (m >= 1020 && m <= 1170) ? 'meal' : 'snack';
-        const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, cat: 'eat', kind, title: foods[pick].name, foods: [pick], portion: por === 'unsure' ? 'half' : por, unsure: por === 'unsure' ? true : undefined, notes: '', date: today(), time, tod: todOf(time) };
+        const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, cat: 'eat', kind, title: countVal(b, 'fo-n') > 1 ? `${countVal(b, 'fo-n')} × ${foods[pick].name}` : foods[pick].name, foods: [pick], serves: countVal(b, 'fo-n') > 1 ? countVal(b, 'fo-n') : 0, portion: por === 'unsure' ? 'half' : por, unsure: por === 'unsure' ? true : undefined, notes: '', date: today(), time, tod: todOf(time) };
         await saveActivity(e); closeSheet(); afterDayLog(); renderIronCard();
         toast(`${foods[pick].name} · about ${fmtNum(Math.round(est() * 10) / 10)} mg iron`, { label: 'Undo', fn: async () => { await deleteActivity(e); afterDayLog(); renderIronCard(); } });
       };
@@ -2662,7 +2677,7 @@ function addSettingsJump(body) {
   });
 }
 function openSheet(title, html, { full = false, onMount } = {}) {
-  restoreSheetCard();
+  restoreSheetCard(); { const sb = $('#sheet-body'); if (sb) sb.oncount = null; }
   $('#sheet-title').textContent = title;
   const sheet = $('#sheet'); sheet.classList.toggle('full', full);
   const body = $('#sheet-body'); body.innerHTML = html; body.scrollTop = 0;

@@ -103,7 +103,7 @@ export function ironDay(date, ctx) {
       const share = (PORTION_SHARE[m.portion] == null ? 1 : PORTION_SHARE[m.portion]) * (m.serves > 0 ? m.serves : 1);
       for (const id of m.foods || []) {
         const f = foodIron(id, foods); if (!f || !(f.mg > 0)) continue;
-        items.push({ kind: 'food', src: (foods[id] && foods[id].name) || id, foodId: id, mg: f.mg * share, time: m.time || '', id: m.id, portion: m.portion, unsure: !!m.unsure });
+        items.push({ kind: 'food', src: (foods[id] && foods[id].name) || id, foodId: id, serves: m.serves > 0 ? m.serves : 1, mg: f.mg * share, time: m.time || '', id: m.id, portion: m.portion, unsure: !!m.unsure });
       }
     }
   }

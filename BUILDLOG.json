@@ -1,5 +1,5 @@
 {
-  "version": "1.43.0",
+  "version": "1.43.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -252,6 +252,10 @@
     {
       "date": "2026-12-17",
       "notes": "1.43.0 Usual night wake-up (Settings, What I track): a wake-up that happens most nights, counted on every night without logging it, from the first day the app was used. A wake-up logged within about an hour of that time is used instead, and nights when they weren't asleep yet are left out. Shows in History as 'Night wake-up (usual)'; tap it to log the actual time or mark that night as not having it. Counts in sleep summaries, Insights and reports, which say how many nights it was counted. Turning it off keeps the nights before. Usual time and minutes awake can be changed."
+    },
+    {
+      "date": "2026-12-17",
+      "notes": "1.43.1 How many: Iron food and the meal sheet have a How many stepper (2 slices, 2 eggs), which multiplies the food's iron. It can be changed later by editing the meal, and shows as '2 ×' in the Iron sheet."
     }
   ]
 }

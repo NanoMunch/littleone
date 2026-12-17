@@ -205,6 +205,7 @@ export async function buildPdf(data, h) {
     h2('Sleep');
     tiles([[h.fmtDur(Math.round(sm.avg)), 'Average sleep a night'], [h.fmtTime(sm.bed), 'Usually asleep'], [h.fmtTime(sm.wake), 'Usually awake'], [`${sm.woke} of ${sm.n}`, 'Nights with a wake-up']]);
     write(`${sm.n} night${sm.n === 1 ? '' : 's'} logged with a bedtime and a wake-up. Time asleep leaves out time awake in the night${sm.woke && Math.round(sm.awake / sm.woke) > 0 ? ` (about ${Math.round(sm.awake / sm.woke)} min on nights they woke)` : ''}.`, ML, CW, 'sans', 'normal', 9.5, C.deep, 1.45);
+    if (data.uwNote) write(data.uwNote, ML, CW, 'serif', 'italic', 9, C.muted, 1.45);
     if (data.guide) write(`Guideline: ${data.guide.text} (Australia's 24-Hour Movement Guidelines).`, ML, CW, 'serif', 'italic', 9, C.muted, 1.45);
     y += 4;
     if (sa.change) {

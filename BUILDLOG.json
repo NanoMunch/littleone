@@ -1,5 +1,5 @@
 {
-  "version": "1.42.1",
+  "version": "1.43.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -248,6 +248,10 @@
     {
       "date": "2026-12-16",
       "notes": "1.42.1 Fix: supplement amounts given as a plain number (\"2\"), \"2x\", \"½ tablet\", \"two chews\" and other counting words (pieces, softgels, bites and more) now multiply the label strength. Before, only amounts like \"2 gummies\" did, so a plain \"2\" counted as one. Totals, upper-level checks, iron and reports recalculate from what was saved, so past entries are corrected too. A bare number for a liquid still counts as the whole amount. The amount field now shows how it's counted, for example \"Counted as 2: Iron 5 mg in total\", in the log form and the medicine plan."
+    },
+    {
+      "date": "2026-12-17",
+      "notes": "1.43.0 Usual night wake-up (Settings, What I track): a wake-up that happens most nights, counted on every night without logging it, from the first day the app was used. A wake-up logged within about an hour of that time is used instead, and nights when they weren't asleep yet are left out. Shows in History as 'Night wake-up (usual)'; tap it to log the actual time or mark that night as not having it. Counts in sleep summaries, Insights and reports, which say how many nights it was counted. Turning it off keeps the nights before. Usual time and minutes awake can be changed."
     }
   ]
 }

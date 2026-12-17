@@ -18,7 +18,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.42.1';
+export const APP_VERSION = '1.43.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -94,7 +94,22 @@ function evtTime(e, fallback) {
   return fallback ? new Date(y, mo - 1, d, fallback, 0).getTime() : null;
 }
 const hhmm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// The usual night wake-up: a wake-up that happens most nights, counted on every night in its periods unless a wake-up
+// was logged near that time or the night is marked as not having it. Set in Settings, What I track.
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function cleanUsualWake(c) {
+  c = c && typeof c === 'object' ? c : {};
+  const periods = (Array.isArray(c.periods) ? c.periods : []).filter((p) => p && DAY_RE.test(p.from)).map((p) => ({ from: p.from, to: DAY_RE.test(p.to || '') ? p.to : '' })).slice(-20);
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(c.time || '') ? c.time : '22:45';
+  const aw = Math.round(+c.awake); const awake = c.awake !== '' && c.awake != null && aw >= 0 && aw <= 240 ? aw : 5;
+  const skip = [...new Set((Array.isArray(c.skip) ? c.skip : []).filter((d) => DAY_RE.test(d)))].sort().slice(-400);
+  return { periods, time, awake, skip, updatedAt: +c.updatedAt || 0 };
+}
+const usualWake = () => cleanUsualWake(S.profile && S.profile.usualWake);
+export const usualWakeOn = () => usualWake().periods.some((p) => !p.to);
+const uwCovers = (u, night) => !u.skip.includes(night) && u.periods.some((p) => night >= p.from && (!p.to || night <= p.to));
 export function sleepNights(list) {
+  const uw = usualWake(); const [uh, um] = uw.time.split(':').map(Number);
   const ev = list.filter((e) => e.cat === 'sleep' && (e.sleep === 'bed' || e.sleep === 'wake'))
     .map((e) => ({ e, t: evtTime(e) })).filter((x) => x.t != null).sort((a, b) => a.t - b.t);
   const wakings = list.filter((e) => e.cat === 'sleep' && (!e.sleep || e.sleep === 'waking'))
@@ -106,8 +121,14 @@ export function sleepNights(list) {
     const mins = Math.round((x.t - bed.t) / 60000);
     if (mins >= 180 && mins <= 960) {
       const during = wakings.filter((w) => w.t > bed.t && w.t < x.t);
+      // The usual wake-up, if it's set for this night, wasn't logged near its time, and they were asleep by then.
+      let assumed = false;
+      if (uw.periods.length && uwCovers(uw, bed.e.date)) {
+        const [y, mo, d] = bed.e.date.split('-').map(Number); const ut = new Date(y, mo - 1, d + (uh < 12 ? 1 : 0), uh, um).getTime();
+        if (ut > bed.t + 15 * 60000 && ut < x.t && !during.some((w) => Math.abs(w.t - ut) <= 75 * 60000)) { during.push({ t: ut, mins: uw.awake, assumed: true }); assumed = true; }
+      }
       const awake = Math.round(during.reduce((a, w) => a + w.mins, 0));
-      nights.push({ date: bed.e.date, wakeDate: x.e.date, bed: hhmm(bed.t), wake: hhmm(x.t), mins: mins - awake, inBed: mins, awake, wakings: during.length, bedId: bed.e.id, wakeId: x.e.id });
+      nights.push({ date: bed.e.date, wakeDate: x.e.date, bed: hhmm(bed.t), wake: hhmm(x.t), mins: mins - awake, inBed: mins, awake, wakings: during.length, assumed, bedId: bed.e.id, wakeId: x.e.id });
       bed = null;
     } else if (mins > 960) bed = null;
   }
@@ -1821,6 +1842,49 @@ function sickAsEntries() {
   });
   return out;
 }
+// History shows the usual night wake-up on each night it was counted for, so it's visible and can be changed.
+function usualWakeAsEntries() {
+  if (isHelper()) return []; const u = usualWake(); if (!u.periods.length) return [];
+  const h = +u.time.slice(0, 2);
+  return sleepNights(live()).filter((n) => n.assumed).map((n) => { const date = h < 12 ? addDays(n.date, 1) : n.date;
+    return { id: `uw:${n.date}`, cat: 'sleep', sleep: 'waking', awake: String(u.awake), date, time: u.time, tod: todOf(u.time), title: 'Night wake-up (usual)', notes: `Counted as the usual wake-up, about ${u.awake} min awake. Tap to change this night.`, sev: 0, src: 'parent', srcName: '', by: '', createdAt: 0, updatedAt: 0, _uw: 1 }; });
+}
+function openUsualWakeNight(night) {
+  const u = usualWake();
+  openSheet('Usual night wake-up', `<p>Counted for the night of ${esc(fmtDayShort(night))}: a wake-up around ${esc(fmtTime(u.time))}, about ${u.awake} min awake. It's counted every night it's switched on, unless you log a wake-up near that time.</p>
+    <div class="actions"><button type="button" class="btn primary" data-uwn="log">Log the actual time</button><button type="button" class="btn ghost" data-uwn="skip">Didn't happen this night</button></div>
+    <p class="hint">Change the usual time or switch it off in Settings, What I track.</p>`, { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const x = ev.target.closest('[data-uwn]'); if (!x) return;
+      if (x.dataset.uwn === 'skip') { await saveUsualWake({ skip: [...u.skip, night] }); closeSheet(); renderHistory(); renderDependent(); toast(`No usual wake-up counted for ${fmtDayShort(night)}`, { label: 'Undo', fn: async () => { await saveUsualWake({ skip: usualWake().skip.filter((d) => d !== night) }); renderHistory(); renderDependent(); } }); return; }
+      closeSheet(); const d = +u.time.slice(0, 2) < 12 ? addDays(night, 1) : night;
+      openLogFor('sleep'); setTimeout(() => { const f = $('#log-form'); const di = $('[data-f="date"]', f); if (di) { di.value = d; di.dispatchEvent(new Event('change', { bubbles: true })); } const kb = $('[data-kind="waking"]', f); if (kb && kb.getAttribute('aria-pressed') !== 'true') kb.click(); const ti = $('[data-x="time"]', f); if (ti) { ti.value = u.time; ti.dispatchEvent(new Event('input', { bubbles: true })); } }, 60);
+    };
+  } });
+}
+async function saveUsualWake(c) { S.profile = { ...S.profile, usualWake: cleanUsualWake({ ...usualWake(), ...c, updatedAt: Date.now() }), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
+function usualWakeFieldHTML() {
+  const u = usualWake(); const on = usualWakeOn(); const first = u.periods[0];
+  const counted = sleepNights(live()).filter((n) => n.assumed).length;
+  return `<h3>Usual night wake-up</h3><p class="hint">For a wake-up that happens most nights. It's counted on every night without you logging it, in sleep summaries, Insights and reports. Log a wake-up near that time to use the real one instead.</p>
+    <label class="toggle"><span>Count it every night<small>${on ? `Since ${esc(fmtDayShort(first.from))}${counted ? `, counted on ${counted} night${counted === 1 ? '' : 's'} so far` : ''}` : u.periods.length ? `Off. Nights up to ${esc(fmtDayShort(u.periods[u.periods.length - 1].to))} keep it` : 'Off'}</small></span><span class="switch"><input type="checkbox" data-uw="on" ${on ? 'checked' : ''}><span></span></span></label>
+    <div class="row2"><div class="field"><label class="label" for="uw-time">Usual time</label><input class="input" id="uw-time" type="time" data-uw="time" value="${u.time}"></div>
+    <div class="field"><label class="label" for="uw-awake">Awake for (minutes)</label><input class="input" id="uw-awake" type="number" inputmode="numeric" min="0" max="240" data-uw="awake" value="${u.awake}"></div></div>
+    <p class="hint">Turned on, it counts from the first day you used Little One. Turned off, the nights before stay counted. To leave out one night, tap its usual wake-up in History.</p>`;
+}
+async function usualWakeChange(ev, sec) {
+  const t = ev.target.closest('[data-uw]'); if (!t) return false; const u = usualWake(); const k = t.dataset.uw;
+  if (k === 'on') {
+    const ps = u.periods.slice();
+    if (t.checked) { const first = live().reduce((m, e) => (e.date && DAY_RE.test(e.date) && e.date < m ? e.date : m), today()); ps.push({ from: ps.length ? today() : first, to: '' }); }
+    else if (ps.length && !ps[ps.length - 1].to) ps[ps.length - 1] = { ...ps[ps.length - 1], to: addDays(today(), -1) };
+    await saveUsualWake({ periods: ps }); toast(t.checked ? 'Usual night wake-up counted every night' : 'Usual night wake-up off from tonight');
+  } else if (k === 'time' && /^\d{2}:\d{2}$/.test(t.value)) await saveUsualWake({ time: t.value });
+  else if (k === 'awake' && t.value !== '') await saveUsualWake({ awake: +t.value });
+  else return true;
+  if (k === 'on') sec.innerHTML = usualWakeFieldHTML();
+  renderDependent(); return true;
+}
 // History shows each night's routine as one line: each step with the time it was done, or skipped.
 function routineAsEntries() {
   const r = isHelper() ? (planData() && planData().routine) : home().routine; if (!r) return [];
@@ -2569,6 +2633,7 @@ function addSettingsJump(body) {
   body.querySelectorAll('.set-section').forEach((sec) => { const h = sec.querySelector('h3'); const t = h ? h.textContent.trim() : ''; const m = SEC_PAGE.find(([p]) => t.startsWith(p)); const k = m ? m[1] : 'privacy'; if (h && (t === 'Your child' || t === 'You' || t === 'Privacy' || t === 'Feedback')) h.remove(); pageFor(k).appendChild(sec); });
   const you = pageFor('you'); const disp = document.createElement('div'); disp.className = 'set-section'; disp.innerHTML = displayFieldHTML(); you.appendChild(disp);
   const dm = document.createElement('div'); dm.className = 'set-section'; dm.innerHTML = demoFieldHTML(); pageFor('demo').appendChild(dm);
+  if (!isHelper()) { const uw = document.createElement('div'); uw.className = 'set-section uw-sec'; uw.innerHTML = usualWakeFieldHTML(); uw.addEventListener('change', (ev) => { usualWakeChange(ev, uw); }); pageFor('track').appendChild(uw); }
   if (!isHelper()) { const ir = document.createElement('div'); ir.className = 'set-section iron-sec'; ir.innerHTML = ironFieldHTML(); pageFor('track').appendChild(ir); }
   if (!isHelper()) { const sp = document.createElement('div'); sp.className = 'set-section sim-sec'; sp.innerHTML = simpleFieldHTML(); pageFor('simple').appendChild(sp); }
   if (!pages.routines) pageFor('routines');
@@ -3505,6 +3570,7 @@ function eatAsEntries() {
 function openEntry(id) {
   if (String(id).startsWith('rt:')) { const d = String(id).slice(3); if (d === today() && !isHelper()) openCardSheet('routine-card'); else openRoutineNight(d); return; }
   if (String(id).startsWith('sk:')) { openSickDay(String(id).slice(3)); return; }
+  if (String(id).startsWith('uw:')) { openUsualWakeNight(String(id).slice(3)); return; }
   if (String(id).startsWith('tp:')) { const e = S.entries.get(String(id).slice(3)); if (e) openTempSheet(e, true); return; }
   if (String(id).startsWith('ds:')) { const e = S.entries.get(String(id).slice(3)); if (e) openDoseEdit(e, true); return; }
   const e = S.entries.get(id); if (!e || e.deleted) return;
@@ -3646,7 +3712,7 @@ function entryCardHTML(e, nightByWake, grp) {
 
 function renderHistory() {
   S.uwDays = unwellDays(allE());
-  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries()]);
+  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries(), ...usualWakeAsEntries()]);
   const wakeNoteOn = !isHelper() && displayCfg().wakeNote;
   const counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
   const fr = $('#filter-row');
@@ -4468,6 +4534,8 @@ function reportData() {
   const sections = reportSections(p.from, p.to);
   const kinds = new Set(list.map((e) => e.cat));
   const ironA = x.iron !== false ? ironReport(p.from, p.to) : null;
+  const uwN = sleepA ? sleepNights(list).filter((n) => n.assumed).length : 0; const uwC = usualWake();
+  const uwNote = uwN ? `Includes the usual night wake-up around ${fmtTime(uwC.time)} (about ${uwC.awake} min awake), counted on ${uwN} night${uwN === 1 ? '' : 's'} where no wake-up was logged near that time, as set in the app.` : '';
   return {
     child: S.profile.childName || '', author: S.myName || '', created: today(),
     period: `${rangeLabel}: ${fmtDateFull(p.from)} to ${fmtDateFull(p.to)}`,
@@ -4477,7 +4545,7 @@ function reportData() {
     opts: { summary: x.summary, notes: x.notes, by: x.by, labs: x.labs, sleep: x.sleep !== false, order: x.order, style: x.style === 'full' ? 'full' : 'overview' },
     // One log area chosen: no general summary page. Titled after it when nothing else is added.
     from: p.from, to: p.to, single: kinds.size <= 1, singleLabel: kinds.size === 1 && !sections.length && !ironA ? CAT[[...kinds][0]].label : !kinds.size && !sections.length && ironA ? 'Iron' : '',
-    ironA, labSrc: list,
+    ironA, labSrc: list, uwNote,
     guide: sleepGuide(),
     // With the overnight sleep table on, plain bedtimes, wake-ups and night wakings appear once, in that table,
     // instead of again as one entry each. Sleep entries with a note are still listed.
@@ -4520,6 +4588,7 @@ function reportText() {
   if (sa) {
     const sm = sa.sm;
     L.push('SLEEP', `${fmtDur(sm.avg)} a night on average over ${sm.n} nights. Usually asleep around ${fmtTime(sm.bed)} and awake around ${fmtTime(sm.wake)}. Woke in the night on ${sm.woke} of ${sm.n} nights.`);
+    if (d.uwNote) L.push(d.uwNote);
     if (sa.change) { L.push(`How it changed (first ${sa.change.k} nights compared with the last ${sa.change.k}):`); changeLines(sa.change).forEach((l) => L.push(`- ${l}`)); }
     L.push('Week by week:'); sa.weekRows.forEach((w) => L.push(`- Week of ${fmtDayShort(w.week)}: ${w.n} night${w.n === 1 ? '' : 's'}, ${fmtDur(Math.round(w.mins))} asleep, ${fmtTime(clockOf(w.bed))} to ${fmtTime(clockOf(w.wake))}${w.woke ? `, woke on ${w.woke}` : ''}`));
     if (d.opts.style === 'full') sleepNights(d.sleepSrc).forEach((n) => L.push(`- Night of ${fmtDayShort(n.date)}: ${fmtTime(n.bed)} to ${fmtTime(n.wake)}, ${fmtDur(n.mins)} asleep${n.wakings ? `, ${wokeText(n)}` : ''}`));
@@ -4717,7 +4786,7 @@ async function mergeRemote(payloads) {
       if (!l || newer(r, l)) { S.entries.set(r.id, r); put.push(r); changed++; }
     }
     if (p.profile && (p.profile.updatedAt || 0) > (S.profile.updatedAt || 0)) {
-      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple, iron: S.profile.iron };
+      const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple, iron: S.profile.iron, usualWake: S.profile.usualWake };
       S.profile = { childName: String(p.profile.childName || ''), updatedAt: p.profile.updatedAt };
       if (fam) S.profile.family = fam;
       if (ppl) S.profile.people = ppl;
@@ -4734,7 +4803,7 @@ async function mergeRemote(payloads) {
       const mm = mergePlans(S.profile.meds, p.profile.meds);
       if (JSON.stringify(mm) !== JSON.stringify(cleanPlans(S.profile.meds))) { S.profile = { ...S.profile, meds: mm }; await kvSet('profile', S.profile); changed++; }
     }
-    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool], ['simple', cleanSimple], ['iron', cleanIron]]) {
+    for (const [k, cl] of [['food', cleanFoodCfg], ['school', cleanSchool], ['simple', cleanSimple], ['iron', cleanIron], ['usualWake', cleanUsualWake]]) {
       if (p.profile && p.profile[k] && !isHelper() && (+p.profile[k].updatedAt || 0) > (+((S.profile[k] || {}).updatedAt) || 0)) { S.profile = { ...S.profile, [k]: cl(p.profile[k]) }; await kvSet('profile', S.profile); changed++; }
     }
     if (p.profile && p.profile.home && !isHelper()) {

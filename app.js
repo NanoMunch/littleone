@@ -18,7 +18,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.43.2';
+export const APP_VERSION = '1.43.3';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -635,12 +635,12 @@ export function renderEatCard() {
 }
 // "How many": a stepper for 2 slices, 2 eggs and so on.
 function countHTML(id, v, label, hint) {
-  return `<div class="field"><span class="label">${esc(label)}</span><div class="count-step" data-count="${id}"><button type="button" class="chip" data-cstep="-1" aria-label="One fewer">−</button><output id="${id}" data-v="${v}">${fmtNum(v)}</output><button type="button" class="chip" data-cstep="1" aria-label="One more">+</button></div>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}</div>`;
+  return `<div class="field"><span class="label">${esc(label)}</span><div class="count-step" data-count="${id}"><button type="button" class="chip" data-cstep="-0.5" aria-label="Half fewer">−</button><output id="${id}" data-v="${v}">${fmtNum(v)}</output><button type="button" class="chip" data-cstep="0.5" aria-label="Half more">+</button></div>${hint ? `<p class="hint">${esc(hint)}</p>` : ''}</div>`;
 }
 const countVal = (b, id) => { const o = $(`#${id}`, b); return o ? +o.dataset.v || 1 : 1; };
 function countClick(ev, b) {
   const s = ev.target.closest('[data-cstep]'); if (!s) return false;
-  const o = $('output', s.closest('[data-count]')); const v = Math.max(1, Math.min(12, Math.round((+o.dataset.v || 1) + +s.dataset.cstep)));
+  const o = $('output', s.closest('[data-count]')); const v = Math.max(1, Math.min(12, Math.round(((+o.dataset.v || 1) + +s.dataset.cstep) * 2) / 2));
   o.dataset.v = v; o.textContent = fmtNum(v); if (typeof b.oncount === 'function') b.oncount(); return true;
 }
 function openMealSheet(cur, kind) {

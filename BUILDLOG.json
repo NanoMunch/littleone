@@ -1,5 +1,5 @@
 {
-  "version": "1.43.2",
+  "version": "1.43.3",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -260,6 +260,10 @@
     {
       "date": "2026-12-22",
       "notes": "1.43.2 Added Harvest Snaps (original) as a built-in food, with the pack's nutrition per 20 g serve (energy, protein, fat, carbohydrate, sugars, fibre, sodium, potassium)."
+    },
+    {
+      "date": "2026-12-22",
+      "notes": "1.43.3 Added Pikelet (Coles) as a built-in food, with nutrition for one pikelet (half the pack's 2-pikelet serve). The How many stepper now goes in halves, so 1.5 pikelets or 1.5 slices can be logged."
     }
   ]
 }

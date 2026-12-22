@@ -23,6 +23,10 @@ export const FOODS = {
   legumes: { name: 'Beans or lentils', group: 'protein', t: { iron: 1, fibre: 2, protein: 1 } },
   nuts: { name: 'Nuts, seeds or spreads', group: 'protein', t: { iron: 1, protein: 1, fibre: 1 } },
   snack: { name: 'Snack food', group: 'other', t: {} },
+  // Coles Pikelets. The pack's serve is 50 g (2 pikelets), so these are for ONE pikelet (about 25 g): half the pack's per-serve values.
+  pikelet: { name: 'Pikelet (Coles)', group: 'grains', t: { protein: 1 }, per: [
+    { name: 'Energy', amount: '231 kJ' }, { name: 'Protein', amount: '1.8 g' }, { name: 'Fat', amount: '1.1 g' }, { name: 'Carbohydrate', amount: '8.9 g' },
+    { name: 'Sugars', amount: '3.6 g' }, { name: 'Fibre', amount: '1.3 g' }, { name: 'Sodium', amount: '88 mg' }] },
   // Calbee Harvest Snaps, Original. Values per 20 g serve, from the pack's nutrition panel. No iron is listed on the label.
   harvest: { name: 'Harvest Snaps (original)', group: 'other', t: { fibre: 2, protein: 1 }, per: [
     { name: 'Energy', amount: '356 kJ' }, { name: 'Protein', amount: '3.5 g' }, { name: 'Fat', amount: '3.9 g' }, { name: 'Saturated fat', amount: '0.9 g' },

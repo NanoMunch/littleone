@@ -36,7 +36,7 @@ export function cleanItem(x) {
   const seen = {}; Object.entries(x.seen && typeof x.seen === 'object' ? x.seen : {}).slice(0, 20).forEach(([k, v]) => { if (ID.test(k) && +v > 0) seen[k] = +v; });
   const o = { id: x.id, t: x.t, by: pid(x.by), at: +x.at || 0, updatedAt: +x.updatedAt || 0, seen };
   if (x.deleted) { if (x.t === 'doc') o.file = s(x.file, 40); return { ...o, deleted: true }; }
-  if (x.t === 'event') { if (!YMD.test(x.date || '')) return null; Object.assign(o, { title: s(x.title, 120), date: x.date, to: YMD.test(x.to || '') ? x.to : '', start: HM.test(x.start || '') ? x.start : '', end: HM.test(x.end || '') ? x.end : '', who: (Array.isArray(x.who) ? x.who : []).filter((w) => ID.test(w)).slice(0, 12), place: s(x.place, 160), drop: pid(x.drop), pick: pid(x.pick), repeat: ['weekdays', 'weekly', 'fortnightly', 'yearly'].includes(x.repeat) ? x.repeat : '', until: YMD.test(x.until || '') ? x.until : '', skip: (Array.isArray(x.skip) ? x.skip : []).filter((d) => YMD.test(d)).slice(-300), notes: s(x.notes, 2000) }); }
+  if (x.t === 'event') { if (!YMD.test(x.date || '')) return null; Object.assign(o, { title: s(x.title, 120), date: x.date, to: YMD.test(x.to || '') ? x.to : '', start: HM.test(x.start || '') ? x.start : '', end: HM.test(x.end || '') ? x.end : '', who: (Array.isArray(x.who) ? x.who : []).filter((w) => ID.test(w)).slice(0, 12), place: s(x.place, 160), drop: pid(x.drop), pick: pid(x.pick), repeat: ['weekdays', 'weekly', 'fortnightly', 'monthly', 'yearly'].includes(x.repeat) ? x.repeat : '', until: YMD.test(x.until || '') ? x.until : '', skip: (Array.isArray(x.skip) ? x.skip : []).filter((d) => YMD.test(d)).slice(-300), notes: s(x.notes, 2000) }); }
   if (x.t === 'task') Object.assign(o, { title: s(x.title, 160), owner: pid(x.owner), due: YMD.test(x.due || '') ? x.due : '', notes: s(x.notes, 2000), done: !!x.done, doneBy: pid(x.doneBy), doneAt: +x.doneAt || 0 });
   if (x.t === 'doc') Object.assign(o, { title: s(x.title, 160), cat: s(x.cat, 40), file: s(x.file, 40), type: s(x.type, 60), ext: s(x.ext, 6).replace(/[^a-z0-9]/g, ''), size: +x.size || 0, event: ID.test(x.event || '') ? x.event : '', notes: s(x.notes, 2000), added: +x.added || 0 });
   if (x.t === 'person') Object.assign(o, { name: s(x.name, 40), kind: x.kind === 'adult' ? 'adult' : 'child', c: Math.abs(Math.round(+x.c) || 0) % 6 });
@@ -85,6 +85,7 @@ const occurs = (e, n) => {
   const a = num(e.date); if (!(n >= a)) return false; if (!e.repeat) return n <= (e.to ? num(e.to) : a);
   if ((e.until && n > num(e.until)) || e.skip.includes(str(n))) return false;
   if (e.repeat === 'weekdays') return wd(n) < 5; if (e.repeat === 'weekly') return (n - a) % 7 === 0; if (e.repeat === 'fortnightly') return (n - a) % 14 === 0;
+  if (e.repeat === 'monthly') { const d = str(n); const last = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).getUTCDate(); return +d.slice(8) === Math.min(+e.date.slice(8), last); } // the 31st falls on the last day of shorter months
   return str(n).slice(5) === e.date.slice(5);
 };
 const nextOf = (e) => { const t = num(today()); for (let i = 0; i < 370; i++) if (occurs(e, t + i)) return str(t + i); return ''; };
@@ -152,7 +153,7 @@ function drawTodo() {
   head('To do', 'Add a job'); const wk = str(num(today()) + 7);
   const o = all('task').filter((t) => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9')); const d = all('task').filter((t) => t.done).sort((a, b) => b.doneAt - a.doneAt).slice(0, 40);
   const g = [['Overdue', o.filter((t) => t.due && t.due < today())], ['Next 7 days', o.filter((t) => t.due >= today() && t.due <= wk)], ['Later', o.filter((t) => t.due > wk)], ['No date', o.filter((t) => !t.due)]];
-  put('b-body', (o.length ? g.filter((x) => x[1].length).map(([n, l]) => `<h2>${n}</h2>${l.map(task).join('')}`).join('') : '<div class="b-box"><h2>Nothing to do</h2><p>Forms to return, uniforms to buy, fees to pay. Give each job an owner and a due date.</p></div>') + (d.length ? `${btn('done', `${openDone ? 'Hide' : 'Show'} done (${d.length})`, `aria-expanded="${openDone}"`)}${openDone ? d.map(task).join('') : ''}` : ''));
+  put('b-body', (o.length ? g.filter((x) => x[1].length).map(([n, l]) => `<h2>${n}</h2>${l.map(task).join('')}`).join('') : '<div class="b-box"><h2>Nothing to do</h2><p>Forms to return, uniforms to order, appointments to book. Give each job an owner and a due date.</p></div>') + (d.length ? `${btn('done', `${openDone ? 'Hide' : 'Show'} done (${d.length})`, `aria-expanded="${openDone}"`)}${openDone ? d.map(task).join('') : ''}` : ''));
 }
 function drawDocs() {
   head('Documents', 'Upload');
@@ -192,15 +193,16 @@ const pickr = (id, l, o, v) => `<div class="field"><label class="label" for="${i
 const two = (a, b) => `<div class="b-two">${a}${b}</div>`;
 const COLOURS = ['Yellow', 'Blue', 'Berry', 'Teal', 'Violet', 'Brown'];
 const who = (first) => [...first, ...adults().map((p) => [p.id, p.name])];
+const isKid = (i) => { const p = get(i); return !!p && p.kind === 'child'; };
 const F = {
   event: { n: 'date', k: ['title', 'date', 'to', 'start', 'end', 'place', 'drop', 'pick', 'repeat', 'until', 'notes'],
     body: (v) => fld('bf-title', 'What is it?', v.title, 'text', 'placeholder="First day of school"') + two(fld('bf-date', 'Date', v.date, 'date'), fld('bf-to', 'Last day, if longer', v.to, 'date')) + two(fld('bf-start', 'Starts', v.start, 'time'), fld('bf-end', 'Ends', v.end, 'time'))
       + `<fieldset class="b-fs"><legend class="label">Who needs to be there?</legend>${people().map((p) => `<label class="b-ck"><input type="checkbox" data-who="${p.id}" ${(v.who || []).includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</fieldset>`
-      + fld('bf-place', 'Where?', v.place, 'text', 'placeholder="School hall, or an address"') + two(pickr('bf-drop', 'Drop-off', who([['', 'Not needed'], ['?', 'Still to decide']]), v.drop), pickr('bf-pick', 'Pick-up', who([['', 'Not needed'], ['?', 'Still to decide']]), v.pick))
-      + two(pickr('bf-repeat', 'Repeats', [['', 'Just once'], ['weekdays', 'Every weekday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['yearly', 'Every year']], v.repeat), fld('bf-until', 'Repeat until', v.until, 'date')) + area2('bf-notes', 'Notes', v.notes),
+      + fld('bf-place', 'Where?', v.place, 'text', 'placeholder="School hall, or an address"') + `<div id="bf-lift" ${(v.who || []).some(isKid) ? '' : 'hidden'}>${two(pickr('bf-drop', 'Drop-off', who([['', 'Not needed'], ['?', 'Still to decide']]), v.drop), pickr('bf-pick', 'Pick-up', who([['', 'Not needed'], ['?', 'Still to decide']]), v.pick))}</div>`
+      + two(pickr('bf-repeat', 'Repeats', [['', 'Just once'], ['weekdays', 'Every weekday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']], v.repeat), fld('bf-until', 'Repeat until', v.until, 'date')) + area2('bf-notes', 'Notes', v.notes),
     bad: (v) => (!v.title ? 'Give it a name.' : !v.date ? 'Choose a date.' : v.to && v.to < v.date ? 'The last day is before the first.' : v.to && v.repeat ? 'Use either a last day or a repeat, not both.' : v.start && v.end && v.end <= v.start ? 'It ends before it starts.' : v.until && v.until < v.date ? 'The repeat ends before it begins.' : '') },
   task: { n: 'job', k: ['title', 'owner', 'due', 'notes'], body: (v) => fld('bf-title', 'What needs doing?', v.title, 'text', 'placeholder="Return the enrolment form"') + two(pickr('bf-owner', 'Whose job?', who([['', 'Either of you']]), v.owner), fld('bf-due', 'Due', v.due, 'date')) + area2('bf-notes', 'Notes', v.notes), bad: (v) => (v.title ? '' : 'Say what needs doing.') },
-  doc: { n: 'document', k: ['title', 'cat', 'event', 'notes'], body: (v) => (v.id ? '' : `<div class="field"><label class="label" for="bf-file">File</label><input class="input" id="bf-file" type="file" accept="image/*,application/pdf,.pdf,.doc,.docx,.txt"><p class="hint">Photo, PDF or Word file, up to 10 MB.</p></div>`) + fld('bf-title', 'Name', v.title, 'text', 'placeholder="Prep booklist"') + pickr('bf-cat', 'Type', ['School', 'Health', 'Childcare', 'Activities', 'Money', 'Other'].map((x) => [x, x]), v.cat || 'School') + pickr('bf-event', 'Goes with a date?', [['', 'No'], ...all('event').filter((e) => nextOf(e) || e.id === v.event).sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => [e.id, `${e.title}, ${short(e.date)}`])], v.event) + area2('bf-notes', 'Notes', v.notes), bad: (v) => (v.title ? '' : 'Give it a name.') },
+  doc: { n: 'document', k: ['title', 'cat', 'event', 'notes'], body: (v) => (v.id ? '' : `<div class="field"><label class="label" for="bf-file">File</label><input class="input" id="bf-file" type="file" accept="image/*,application/pdf,.pdf,.doc,.docx,.txt"><p class="hint">Photo, PDF or Word file, up to 10 MB.</p></div>`) + fld('bf-title', 'Name', v.title, 'text', 'placeholder="Prep booklist"') + pickr('bf-cat', 'Type', [...new Set(['School', 'Childcare', 'Health', 'Activities', 'Other', v.cat || 'School'])].map((x) => [x, x]), v.cat || 'School') + pickr('bf-event', 'Goes with a date?', [['', 'No'], ...all('event').filter((e) => nextOf(e) || e.id === v.event).sort((a, b) => (a.date < b.date ? -1 : 1)).map((e) => [e.id, `${e.title}, ${short(e.date)}`])], v.event) + area2('bf-notes', 'Notes', v.notes), bad: (v) => (v.title ? '' : 'Give it a name.') },
   person: { n: 'person', k: ['name', 'kind', 'c'], body: (v) => fld('bf-name', 'Name', v.name) + two(pickr('bf-kind', 'They are', [['child', 'A child'], ['adult', 'An adult']], v.kind), pickr('bf-c', 'Colour', COLOURS.map((n, i) => [String(i), n]), String(v.c ?? people().length % 6))), bad: (v) => (v.name ? '' : 'Add a name.') },
   info: { n: 'detail', k: ['label', 'value'], body: (v) => fld('bf-label', 'What is it?', v.label, 'text', 'placeholder="Bell times"') + area2('bf-value', 'Detail', v.value), bad: (v) => (v.label && v.value ? '' : 'Fill in both boxes.') },
   run: { n: '', k: ['drop'], body: (v) => pickr('bf-drop', "Who's taking them?", who([['', 'Not set'], ['?', 'Still to decide']]), v.drop), bad: () => '' },
@@ -211,6 +213,8 @@ function form(t, v, claim) {
   const f = F[t]; const edit = !!(v.id && get(v.id));
   H.openSheet(t === 'run' ? "Who's taking them?" : `${edit ? 'Edit' : 'Add a'} ${f.n}`, `${f.body(v)}<p id="bf-err" class="b-warn" role="alert"></p><div class="actions"><button type="button" class="btn primary block" data-f="save">Save</button></div>${edit && t !== 'run' ? '<button type="button" class="btn danger block mt10" data-f="del">Delete</button>' : ''}`, { full: t === 'event', onMount: (b) => {
     let armed = false;
+    // Drop-off and pick-up only matter when a child is going.
+    b.onchange = (ev) => { if (ev.target.dataset.who && $('bf-lift')) $('bf-lift').hidden = ![...b.querySelectorAll('[data-who]:checked')].some((c) => isKid(c.dataset.who)); };
     b.onclick = async (ev) => {
       const x = ev.target.closest('[data-f]'); if (!x || x.disabled) return; const err = $('bf-err');
       if (x.dataset.f === 'del') {
@@ -219,7 +223,7 @@ function form(t, v, claim) {
         await save({ id: old.id, t, by: me, file: old.file, updatedAt: now(), deleted: true }); H.closeSheet();
         if (t === 'doc') H.toast('Document deleted'); else H.toast('Deleted', { label: 'Undo', fn: () => save({ ...old, updatedAt: now() }) }); return;
       }
-      const n = Object.fromEntries(f.k.map((k) => [k, $(`bf-${k}`).value.trim()])); if (t === 'event') n.who = [...b.querySelectorAll('[data-who]:checked')].map((c) => c.dataset.who);
+      const n = Object.fromEntries(f.k.map((k) => [k, $(`bf-${k}`).value.trim()])); if (t === 'event') n.who = [...b.querySelectorAll('[data-who]:checked')].map((c) => c.dataset.who); if (t === 'event' && !n.who.some(isKid)) { n.drop = ''; n.pick = ''; }
       const file = $('bf-file') && $('bf-file').files[0]; if (file && !n.title) n.title = file.name.replace(/\.[^.]+$/, '');
       const bad = t === 'doc' && !edit && !file ? 'Choose a file.' : f.bad(n); if (bad) { err.textContent = bad; return; }
       x.disabled = true; x.textContent = 'Saving…';
@@ -305,7 +309,7 @@ function ics(e) {
   const x = (v) => String(v).replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n'); const d = (v) => v.replace(/-/g, ''); const T = (t) => `T${t.replace(':', '')}00`;
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Little One//EN', 'BEGIN:VEVENT', `UID:${e.id}@littleone`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, `SUMMARY:${x(e.title)}`];
   if (e.start) L.push(`DTSTART:${d(e.date)}${T(e.start)}`, e.end ? `DTEND:${d(e.to || e.date)}${T(e.end)}` : 'DURATION:PT30M'); else L.push(`DTSTART;VALUE=DATE:${d(e.date)}`, `DTEND;VALUE=DATE:${d(str(num(e.to || e.date) + 1))}`);
-  if (e.repeat) { L.push(`RRULE:${{ weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', weekly: 'FREQ=WEEKLY', fortnightly: 'FREQ=WEEKLY;INTERVAL=2', yearly: 'FREQ=YEARLY' }[e.repeat]}${e.until ? `;UNTIL=${d(e.until)}${e.start ? 'T235959' : ''}` : ''}`); e.skip.forEach((k) => L.push(e.start ? `EXDATE:${d(k)}${T(e.start)}` : `EXDATE;VALUE=DATE:${d(k)}`)); }
+  if (e.repeat) { L.push(`RRULE:${{ weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', weekly: 'FREQ=WEEKLY', fortnightly: 'FREQ=WEEKLY;INTERVAL=2', monthly: +e.date.slice(8) > 28 ? `FREQ=MONTHLY;BYMONTHDAY=${[28, 29, 30, 31].filter((k) => k <= +e.date.slice(8)).join(',')};BYSETPOS=-1` : 'FREQ=MONTHLY', yearly: 'FREQ=YEARLY' }[e.repeat]}${e.until ? `;UNTIL=${d(e.until)}${e.start ? 'T235959' : ''}` : ''}`); e.skip.forEach((k) => L.push(e.start ? `EXDATE:${d(k)}${T(e.start)}` : `EXDATE;VALUE=DATE:${d(k)}`)); }
   if (e.place) L.push(`LOCATION:${x(e.place)}`);
   L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${x(e.title)}`, `TRIGGER:${e.start ? '-PT2H' : '-PT6H'}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''); return L.join('\r\n');
 }

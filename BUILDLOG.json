@@ -1,5 +1,5 @@
 {
-  "version": "1.44.0",
+  "version": "1.44.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -268,6 +268,10 @@
     {
       "date": "2026-12-23",
       "notes": "1.44.0 Family board: a switch at the top of Today opens a separate area for dates and times, drop-off and pick-up, jobs, documents and details, with 'Got it' so each parent can see what the other has seen. School days have a usual week plus shorter days and days off with their own times. Journal appointments show there too. It syncs in its own locked files, apart from the log. Documents are locked on the phone before they are stored."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.44.1 Family board: dates can repeat every month, drop-off and pick-up only show when a child is going, and document types are School, Childcare, Health, Activities and Other."
     }
   ]
 }

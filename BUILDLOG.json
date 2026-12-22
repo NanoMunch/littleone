@@ -1,5 +1,5 @@
 {
-  "version": "1.43.3",
+  "version": "1.44.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -264,6 +264,10 @@
     {
       "date": "2026-12-22",
       "notes": "1.43.3 Added Pikelet (Coles) as a built-in food, with nutrition for one pikelet (half the pack's 2-pikelet serve). The How many stepper now goes in halves, so 1.5 pikelets or 1.5 slices can be logged."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.44.0 Family board: a switch at the top of Today opens a separate area for dates and times, drop-off and pick-up, jobs, documents and details, with 'Got it' so each parent can see what the other has seen. School days have a usual week plus shorter days and days off with their own times. Journal appointments show there too. It syncs in its own locked files, apart from the log. Documents are locked on the phone before they are stored."
     }
   ]
 }

@@ -3,6 +3,7 @@ import { seedDemo } from './demoseed.js';
 import { startTour, endTour } from './tour.js';
 import { getAllEntries, putEntries, kvGet, kvSet, kvDel, clearDemo } from './db.js';
 import * as Sync from './sync.js';
+import * as Board from './board.js';
 import { PRODUCTS, productFor, scaledNutrients, productDose, fmtAmount, standardUnits } from './products.js';
 import { AGE_GROUPS, dayCheck, fmtNum, doseCount, entryNutrients, LIMITS, isLiquidName } from './nutrients.js';
 import { WHAT, WHY, REPAIR, CUP, CUP_TAGS, SUPPORT, tipsFor, cupTips, momentSummary, childLink, cupLink } from './me.js';
@@ -18,7 +19,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.43.3';
+export const APP_VERSION = '1.44.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2731,7 +2732,7 @@ function demoFieldHTML() {
 function showMain(opts = {}) {
   show('main');
   renderDemoBar();
-  if (DEMO) { let seen = ''; try { seen = localStorage.getItem('lo-tour'); } catch { /* ignore */ } if (!seen) setTimeout(() => { if (S.tab === 'today' || !S.tab) { try { localStorage.setItem('lo-tour', '1'); } catch { /* ignore */ } startTour(); } }, 900); }
+  if (DEMO) { let seen = ''; try { seen = localStorage.getItem('lo-tour'); } catch { /* ignore */ } if (!seen) setTimeout(() => { if ((S.tab === 'today' || !S.tab) && document.documentElement.dataset.area !== 'board') { try { localStorage.setItem('lo-tour', '1'); } catch { /* ignore */ } startTour(); } }, 900); }
   $('#app').dataset.role = isHelper() ? 'helper' : 'parent';
   renderHeader();
   renderDayCard();
@@ -2745,7 +2746,7 @@ function showMain(opts = {}) {
   renderWithCard(); renderEatCard(); renderBreakdownCard();
   renderToday();
   mountLogForm();
-  switchTab(S.tab);
+  switchTab(S.tab); Board.redraw();
   updateSyncPill();
   if (syncOn() && opts.sync !== false) runSync();
 }
@@ -2776,7 +2777,7 @@ function renderTab() {
   else if (S.tab === 'time') renderTime();
   else if (S.tab === 'today') renderToday();
 }
-function renderDependent() { renderHeader(); renderTab(); renderDayCard(); renderActivityCard(); renderScreenCard(); renderTallyCard(); renderMedsCard(); renderOutlook(); renderTimerCard(); renderHomeCards(); renderWithCard(); renderEatCard(); renderBreakdownCard(); renderToday(); }
+function renderDependent() { Board.redraw(); renderHeader(); renderTab(); renderDayCard(); renderActivityCard(); renderScreenCard(); renderTallyCard(); renderMedsCard(); renderOutlook(); renderTimerCard(); renderHomeCards(); renderWithCard(); renderEatCard(); renderBreakdownCard(); renderToday(); }
 
 // ---------------------------------------------------------------- entry form
 // ---- people (shared): partner, carers, family. Stored in the shared profile so every phone sees the same list.
@@ -4699,11 +4700,12 @@ export async function runSync() {
         merge: mergeRemote,
         snapshot: () => ({ name: S.myName || '', profile: S.profile, entries: Array.from(S.entries.values()) }),
       });
+      await Board.sync({ ...S.sync, deviceId: S.deviceId }); // the family board, in its own files, after the log is safely synced
     }
     S.lastSyncAt = Date.now(); S.syncError = null; setSyncStatus('ok');
   } catch (e) {
     console.warn('sync', e);
-    S.syncError = e; setSyncStatus(e && e.code === 'offline' ? 'offline' : 'error');
+    S.syncError = e; setSyncStatus(e && e.code === 'offline' ? 'offline' : 'error'); Board.redraw();
   } finally {
     syncing = false;
     if (syncAgain) { syncAgain = false; scheduleSync(300); }
@@ -4947,7 +4949,7 @@ async function submitNewLog(b, btn, withProfile) {
   try {
     const keyRaw = await Sync.createFamily(repo, token, pass);
     if (withProfile) await saveProfileBits(name, $('#su-child', b).value.trim());
-    if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo, token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
+    if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo, token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState'); await Board.resetSync();
     await kvSet('setupDone', true);
     closeSheet(); showMain();
     openInvite(true);
@@ -4979,7 +4981,7 @@ function openJoin(withProfile, prefill = '') {
         try {
           const keyRaw = await Sync.joinFamily(inv.repo, inv.token, pass);
           if (withProfile) await saveProfileBits(name);
-          if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo: inv.repo, token: inv.token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState');
+          if (DEMO) { toast('Sync is turned off in the demo.'); return; } S.sync = { repo: inv.repo, token: inv.token, keyRaw }; await kvSet('sync', S.sync); await kvDel('syncState'); await Board.resetSync();
           await kvSet('setupDone', true);
           closeSheet(); showMain({ sync: false });
           const r = await runSync();
@@ -5198,7 +5200,7 @@ function openTurnOff() {
     onMount: (b) => {
       b.onclick = async (ev) => {
         if (!ev.target.closest('[data-act="off-confirm"]')) return;
-        S.sync = null; S.syncError = null; await kvDel('sync'); await kvDel('syncState');
+        S.sync = null; S.syncError = null; await kvDel('sync'); await kvDel('syncState'); await Board.resetSync();
         setSyncStatus('off'); closeSheet(); toast('Sync is off on this phone');
       };
     },
@@ -5224,7 +5226,7 @@ function openBackup() {
           if (p1 !== p2) return showMsg(msg, 'warn', "The two passwords don't match.");
           setBusy(btn, true, 'Locking…');
           try {
-            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me });
+            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me, board: Board.boardData() });
             file = new Blob([JSON.stringify(data)], { type: 'application/json' });
             $('#bk-msg', b).hidden = true;
             $('#bk-ready', b).innerHTML = `<div class="notice ok mt14"><b>Backup ready</b> (${live().length} entries). Save it somewhere safe, such as Files on your phone.</div><button type="button" class="btn dark block" data-act="bk-share">Share or save backup</button>`;
@@ -5258,6 +5260,7 @@ function openRestore() {
           let n = await mergeRemote([{ app: 'littleone', dev: '', entries: data.entries, profile: data.profile }]);
           n += await mergeCare(data.care);
           n += await mergeMe(data.me);
+          n += await Board.mergeBoard(data.board);
           scheduleSync(); closeSheet(); renderDependent();
           toast(n ? `Restored ${n} change${n > 1 ? 's' : ''}` : 'Everything in the backup was already here');
         } catch (e) { showMsg(msg, 'err', esc(e.message || String(e))); } finally { setBusy(btn, false); }
@@ -6016,7 +6019,7 @@ async function becomeHelper(inv) {
   const same = S.fam && S.fam.id === inv.id;
   S.role = 'helper'; await kvSet('role', 'helper');
   S.fam = { repo: inv.repo, token: inv.token, id: inv.id, keyRaw: inv.keyRaw }; await kvSet('fam', S.fam);
-  if (!same) await kvDel('syncState');
+  if (!same) await kvDel('syncState'); await Board.resetSync();
   S.myName = inv.name || 'Family'; await kvSet('myName', S.myName);
   S.profile = { childName: inv.child, updatedAt: 0 };
   if (AGE_GROUPS[inv.age]) S.profile.nrvAge = inv.age;
@@ -6186,6 +6189,7 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
+  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, openAppt: (id) => openApptSheet(id) });
   const setupWasDone = !!(await kvGet('setupDone')); settleSkin(setupWasDone && !DEMO);
   if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');

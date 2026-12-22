@@ -1,5 +1,5 @@
 {
-  "version": "1.43.1",
+  "version": "1.43.2",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -256,6 +256,10 @@
     {
       "date": "2026-12-17",
       "notes": "1.43.1 How many: Iron food and the meal sheet have a How many stepper (2 slices, 2 eggs), which multiplies the food's iron. It can be changed later by editing the meal, and shows as '2 ×' in the Iron sheet."
+    },
+    {
+      "date": "2026-12-22",
+      "notes": "1.43.2 Added Harvest Snaps (original) as a built-in food, with the pack's nutrition per 20 g serve (energy, protein, fat, carbohydrate, sugars, fibre, sodium, potassium)."
     }
   ]
 }

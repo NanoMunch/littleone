@@ -23,6 +23,10 @@ export const FOODS = {
   legumes: { name: 'Beans or lentils', group: 'protein', t: { iron: 1, fibre: 2, protein: 1 } },
   nuts: { name: 'Nuts, seeds or spreads', group: 'protein', t: { iron: 1, protein: 1, fibre: 1 } },
   snack: { name: 'Snack food', group: 'other', t: {} },
+  // Calbee Harvest Snaps, Original. Values per 20 g serve, from the pack's nutrition panel. No iron is listed on the label.
+  harvest: { name: 'Harvest Snaps (original)', group: 'other', t: { fibre: 2, protein: 1 }, per: [
+    { name: 'Energy', amount: '356 kJ' }, { name: 'Protein', amount: '3.5 g' }, { name: 'Fat', amount: '3.9 g' }, { name: 'Saturated fat', amount: '0.9 g' },
+    { name: 'Carbohydrate', amount: '6.6 g' }, { name: 'Sugars', amount: '0.8 g' }, { name: 'Fibre', amount: '5.1 g' }, { name: 'Sodium', amount: '68 mg' }, { name: 'Potassium', amount: '144 mg' }] },
 };
 const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const ymd = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');

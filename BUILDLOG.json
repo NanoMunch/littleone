@@ -1,5 +1,5 @@
 {
-  "version": "1.43.3",
+  "version": "1.46.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -264,6 +264,22 @@
     {
       "date": "2026-12-22",
       "notes": "1.43.3 Added Pikelet (Coles) as a built-in food, with nutrition for one pikelet (half the pack's 2-pikelet serve). The How many stepper now goes in halves, so 1.5 pikelets or 1.5 slices can be logged."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.44.0 Family board: a switch at the top of Today opens a separate area for dates and times, drop-off and pick-up, jobs, documents and details, with 'Got it' so each parent can see what the other has seen. School days have a usual week plus shorter days and days off with their own times. Journal appointments show there too. It syncs in its own locked files, apart from the log. Documents are locked on the phone before they are stored."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.44.1 Family board: dates can repeat every month, drop-off and pick-up only show when a child is going, and document types are School, Childcare, Health, Activities and Other."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.45.0 Holiday care on the family board: see which weekdays in the school holidays have nobody down for care, set who has each day (a parent, a helper or a program, whole or split days), and track each parent's leave from need to ask, to asked, to approved. Shorter school days and pupil-free days can be planned the same way. Days given to the other parent stay unconfirmed until that parent answers yes, not sure yet (with a day they'll know by) or can't. Helpers who aren't in the app can be added with a phone number and chosen for care, drop-off and pick-up."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.46.0 Daylight, a new look for every phone. The header shows the day so far from midnight to midnight, History is a timeline, the bottom bar stays on the edge, and Send feedback sits at the end of each page. It has a dark version that follows the phone. The earlier looks are still in Settings, You and display."
     }
   ]
 }

@@ -1303,3 +1303,20 @@ button.sl-t { cursor: pointer; }
 :root[data-skin="day"] #entry-list .entry-card[data-flagged="1"] { --tl: var(--alert); }
 html[data-mode="dark"][data-skin="day"] .prompt.wrapup .pr-b.o { background: transparent; box-shadow: inset 0 0 0 1px var(--edge); }
 :root[data-skin="day"] .sl-head b { text-transform: none; letter-spacing: 0; font-size: 1.05rem; color: var(--ink); }
+
+/* Family board in Daylight: the area switch and the calendar carry on from the blue header, and the sun colour stands in for orange */
+:root[data-skin="day"] .lo-switch { width: 100%; max-width: none; margin: 0; border-radius: 0; gap: 6px; padding: 0 max(16px, calc(50vw - 304px)) 10px; background: var(--head-bg); }
+:root[data-skin="day"] .lo-switch button { min-height: 44px; border-radius: 10px; color: #fff; background: rgba(255, 255, 255, .12); }
+:root[data-skin="day"] .lo-switch [aria-pressed="true"] { background: #fff; color: #17395a; box-shadow: none; }
+:root[data-skin="day"] .lo-switch i { background: var(--sun); }
+:root[data-skin="day"][data-area="board"] #day-ribbon { display: none; }
+:root[data-skin="day"] #b-top { margin-top: 0; padding-top: 10px; background: var(--head-bg); color: #fff; }
+:root[data-skin="day"] #b-top .b-btn { background: rgba(255, 255, 255, .15); color: #fff; } :root[data-skin="day"] #b-top .b-btn.main { background: var(--sun); color: #142b3f; }
+:root[data-skin="day"] #b-top .b-btn.txt { background: none; } :root[data-skin="day"] #b-top .b-brk [aria-pressed="true"] { background: #fff; color: #17395a; }
+:root[data-skin="day"] .b-cal button { background: rgba(255, 255, 255, .1); color: #fff; } :root[data-skin="day"] .b-cal .today { box-shadow: inset 0 0 0 2px var(--sun); } :root[data-skin="day"] .b-cal [aria-pressed="true"] { background: #fff; color: #142b3f; }
+:root[data-skin="day"] .b-box { border-color: transparent; } :root[data-skin="day"] .b-box.b-ask { border-color: var(--terracotta); }
+:root[data-skin="day"] .b-btn { border-radius: 10px; } :root[data-skin="day"] #b-body .b-btn:not(.main, .txt, [aria-pressed="true"], .b-bar *) { background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); }
+:root[data-skin="day"] #b-body .b-btn.main, :root[data-skin="day"] #b-body .b-btn[aria-pressed="true"] { background: var(--terracotta); color: #fff; } :root[data-skin="day"][data-mode="dark"] #b-body :is(.b-btn.main, .b-btn[aria-pressed="true"]) { color: #0c1a27; }
+:root[data-skin="day"] .b-cells [aria-pressed="true"] { outline-color: var(--terracotta); }
+:root[data-skin="day"] .b-bar { background: var(--head-bg); color: #fff; } :root[data-skin="day"] #b-body .b-bar .b-btn { background: rgba(255, 255, 255, .15); color: #fff; box-shadow: none; } :root[data-skin="day"] #b-body .b-bar .b-btn.main { background: var(--sun); color: #142b3f; }
+:root[data-skin="day"] #board :is(h2, h3) { font-weight: 700; } :root[data-skin="day"] .b-file { background: var(--card); }

@@ -425,3 +425,75 @@ export async function openBackup(password, file) {
     throw new SyncError('badpass', "That password doesn't open this backup.");
   }
 }
+
+// ---------- family board ----------
+// The board (dates, jobs, details and documents) is kept apart from the health log, in the same private storage and
+// locked with the same family passphrase:
+// - board/<deviceId>.json: this phone's full locked copy of the board's items, merged item by item like the log.
+// - board-docs/<docId>.bin: one locked file per document. Names, notes and types are only inside the locked items,
+//   so GitHub sees a random id and a size, nothing else.
+const DOC_ID = /^[a-f0-9]{12,40}$/;
+const docPath = (id) => { if (!DOC_ID.test(id)) throw new SyncError('bad', 'That document has a damaged reference.'); return `board-docs/${id}.bin`; };
+
+// Locked document: 3-byte mark, 12-byte iv, then AES-GCM data tied to the document's id.
+export async function lockDoc(key, id, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(id) }, key, bytes));
+  const out = new Uint8Array(15 + ct.length); out.set([76, 79, 1]); out.set(iv, 3); out.set(ct, 15); return out;
+}
+export async function unlockDoc(key, id, box) {
+  try { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.slice(3, 15), additionalData: te.encode(id) }, key, box.slice(15))); } catch (e) {
+    throw new SyncError('badkey', "This document couldn't be unlocked with this phone's passphrase.");
+  }
+}
+export async function putDoc(cfg, id, bytes) {
+  const gh = new GitHubStore(cfg.repo, cfg.token); await checkRepo(gh); // never upload to storage that has been made public
+  const key = await importAesKey(cfg.keyRaw); const path = docPath(id);
+  const content = toB64(await lockDoc(key, id, bytes));
+  for (let n = 0; ; n++) {
+    const old = await gh.getFileMeta(path); if (old) return; // already there: document files never change
+    try { await gh.req('PUT', `contents/${path}`, { message: 'Sync', content }); return; } catch (e) { if (e.code !== 'conflict' || n >= 2) throw e; }
+  }
+}
+export async function getDoc(cfg, id) {
+  const gh = new GitHubStore(cfg.repo, cfg.token); const key = await importAesKey(cfg.keyRaw);
+  const meta = await gh.getFileMeta(docPath(id)); if (!meta) throw new SyncError('missing', "This document hasn't reached the shared storage yet. Ask your partner to open the app, then try again.");
+  const out = await gh.req('GET', `git/blobs/${meta.sha}`); if (!out) throw new SyncError('http', 'The document went missing while opening it. Try again.');
+  return unlockDoc(key, id, fromB64(out.content || ''));
+}
+export async function dropDoc(cfg, id) {
+  const gh = new GitHubStore(cfg.repo, cfg.token); const path = docPath(id);
+  for (let n = 0; ; n++) {
+    const meta = await gh.getFileMeta(path); if (!meta) return;
+    try { await gh.req('DELETE', `contents/${path}`, { message: 'Sync', sha: meta.sha }); return; } catch (e) { if (e.code !== 'conflict' || n >= 2) throw e; }
+  }
+}
+// hooks: getState / setState (own bookkeeping, separate from the log's), merge(items), snapshot() -> items
+export async function syncBoard(cfg, hooks) {
+  const gh = new GitHubStore(cfg.repo, cfg.token); const key = await importAesKey(cfg.keyRaw);
+  const state = Object.assign({ shas: {}, mySha: null, lastHash: '' }, (await hooks.getState()) || {});
+  // An older version skips kinds of items it doesn't know. After an update, read every phone's file again to pick them up.
+  const BOARD_KINDS = 2; if (state.kinds !== BOARD_KINDS) state.shas = {};
+  const myFile = `${cfg.deviceId}.json`; const newShas = {}; let mySha = null; let pulled = 0;
+  for (const f of await gh.listDir('board')) {
+    if (!/^[a-f0-9]+\.json$/.test(f.name)) continue;
+    if (f.name === myFile) { mySha = f.sha; continue; }
+    newShas[f.name] = f.sha; if (state.shas[f.name] === f.sha) continue;
+    let data; try { data = await decryptJSON(key, JSON.parse(await gh.getBlobText(f.sha))); } catch (e) {
+      if (e instanceof SyncError) throw e;
+      throw new SyncError('badkey', "The other phone's board couldn't be unlocked with this phone's passphrase.");
+    }
+    if (data && data.app === 'littleone-board') pulled += await hooks.merge(data.items);
+  }
+  const items = (await hooks.snapshot()).slice().sort((a, b) => (a.id < b.id ? -1 : 1));
+  const hash = await sha256Hex(JSON.stringify(items));
+  if (items.length && (hash !== state.lastHash || !mySha)) {
+    const box = await encryptJSON(key, { app: 'littleone-board', v: 1, dev: cfg.deviceId, at: Date.now(), items });
+    try { mySha = await gh.writeJSON(`board/${myFile}`, box, mySha, 'Sync'); } catch (e) {
+      if (e.code !== 'conflict') throw e;
+      const fresh = await gh.getFileMeta(`board/${myFile}`); mySha = await gh.writeJSON(`board/${myFile}`, box, fresh ? fresh.sha : null, 'Sync');
+    }
+  }
+  await hooks.setState({ kinds: BOARD_KINDS, shas: newShas, mySha, lastHash: hash, lastSyncAt: Date.now() });
+  return pulled;
+}

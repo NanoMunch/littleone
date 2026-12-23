@@ -1,5 +1,5 @@
 {
-  "version": "1.46.0",
+  "version": "1.47.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -280,6 +280,10 @@
     {
       "date": "2026-12-23",
       "notes": "1.46.0 Daylight, a new look for every phone. The header shows the day so far from midnight to midnight, History is a timeline, the bottom bar stays on the edge, and Send feedback sits at the end of each page. It has a dark version that follows the phone. The earlier looks are still in Settings, You and display."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.47.0 Holiday care: a day that's still to decide can list everyone who might be able to do it. They all show on the day with their answers, and one tap chooses who has it. You can say which parent will check with a helper, and that parent is asked about the helper's days beside their own."
     }
   ]
 }

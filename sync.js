@@ -473,7 +473,7 @@ export async function syncBoard(cfg, hooks) {
   const gh = new GitHubStore(cfg.repo, cfg.token); const key = await importAesKey(cfg.keyRaw);
   const state = Object.assign({ shas: {}, mySha: null, lastHash: '' }, (await hooks.getState()) || {});
   // An older version skips kinds of items it doesn't know. After an update, read every phone's file again to pick them up.
-  const BOARD_KINDS = 2; if (state.kinds !== BOARD_KINDS) state.shas = {};
+  const BOARD_KINDS = 3; if (state.kinds !== BOARD_KINDS) state.shas = {};
   const myFile = `${cfg.deviceId}.json`; const newShas = {}; let mySha = null; let pulled = 0;
   for (const f of await gh.listDir('board')) {
     if (!/^[a-f0-9]+\.json$/.test(f.name)) continue;

@@ -1,5 +1,5 @@
 {
-  "version": "1.48.0",
+  "version": "1.49.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -288,6 +288,10 @@
     {
       "date": "2026-12-24",
       "notes": "1.48.0 The Family board has its own look: the calendar sits in one orange card, a confirmed holiday-care day fills with that person's colour and days in a row join up, and Edit buttons are quiet links. Styles and fonts only."
+    },
+    {
+      "date": "2026-12-24",
+      "notes": "1.49.0 Family board: the day you are looking at comes straight after any question, the whole holiday break shows as one strip of coloured squares, and the month, arrows and Add sit on one line. Tap the month name to open the whole month."
     }
   ]
 }

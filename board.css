@@ -151,3 +151,17 @@ html[data-area="board"] .toast { border-radius: 6px; box-shadow: none; }
 html.ds-lg .b-cells :is(b:not(.might) + small, small.b-warn) { font-size: .66rem; } html.ds-xl .b-cells :is(b:not(.might) + small, small.b-warn) { font-size: .61rem; letter-spacing: -.05em; }
 html.ds-lg .b-cells b.might { font-size: .65rem; } html.ds-xl .b-cells b.might { font-size: .58rem; } html.ds-xl .b-cells b:not(.might) { font-size: .68rem; } html.ds-xl .b-cells small { font-size: .66rem; }
 .b-bar > b { white-space: nowrap; }
+
+/* ==== 1.49.0: today first, the break in one strip, and a shorter top. Everything above works without this part. */
+html[data-area="board"] #app .topbar { padding-top: calc(var(--safe-t) + 5px); padding-bottom: 5px; } html[data-area="board"] #app .brand { display: flex; align-items: baseline; gap: 9px; } html[data-area="board"] #app .brand h1 { font-size: 1.25rem; } html[data-area="board"] #app .brand p { flex: none; margin: 0; }
+html[data-area="board"] #app .lo-switch { margin-bottom: 10px; }
+.b-one { display: flex; align-items: center; gap: 6px; } .b-one h2 { flex: 1; min-width: 0; } .b-one .b-btn { flex: none; width: 40px; padding: 0; text-align: center; font-size: 1.15rem; } .b-one .b-btn.main { width: 44px; padding-bottom: 4px; font-size: 1.5rem; font-weight: 500; line-height: 1; }
+.b-mth { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: 600 clamp(1.05rem, 5.2vw, 1.35rem)/1.15 var(--sans); letter-spacing: -.02em; text-align: left; } .b-mth svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#b-top { padding: 10px 14px 14px; } #b-top > .b-one + .b-cal { margin-top: 6px; } #b-top > .b-cal + .b-btn { display: block; margin: 4px 0 -8px; }
+.b-strip { display: flex; gap: 2px; height: 30px; } .b-strip i { flex: 1 1 0; min-width: 0; max-width: 34px; display: flex; flex-direction: column; gap: 1px; } .b-strip i.b-mon { margin-left: 6px; }
+.b-strip u, .b-key u { flex: 1; min-height: 0; border-radius: 3px; } .b-strip u.wait { background: color-mix(in srgb, var(--pc) 16%, var(--card)); box-shadow: inset 0 0 0 1.5px var(--pt); }
+:is(.b-strip, .b-key) u.gap { background: none; box-shadow: inset 0 0 0 1px var(--edge); } :is(.b-strip, .b-key) u.dec { border: 1.5px dashed var(--hot); }
+.b-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 500 .92rem/1.4 var(--num); } .b-key span { display: inline-flex; align-items: center; gap: 7px; } .b-key u { flex: none; width: 13px; height: 15px; } .b-key u.on { background: var(--ink); } .b-key u.wait { background: var(--inset); box-shadow: inset 0 0 0 1.5px var(--muted); }
+.b-box:has(> .b-btn[data-b="care"]) > .sr-only { padding: 0; border: 0; } .b-box:has(> .b-btn[data-b="care"]) > .b-key + p { margin-top: 12px; }
+@media (min-width: 700px) { .b-mth { font-size: 1.4rem; } }
+.b-item:not(.b-task):has(> div > .b-row:last-child > .b-btn:is(.txt, [data-b="edit"], [data-b="careday"], [data-b="oneday"]):first-child) { padding-bottom: 6px; }

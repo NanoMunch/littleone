@@ -1,5 +1,5 @@
 {
-  "version": "1.44.1",
+  "version": "1.45.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -272,6 +272,10 @@
     {
       "date": "2026-12-23",
       "notes": "1.44.1 Family board: dates can repeat every month, drop-off and pick-up only show when a child is going, and document types are School, Childcare, Health, Activities and Other."
+    },
+    {
+      "date": "2026-12-23",
+      "notes": "1.45.0 Holiday care on the family board: see which weekdays in the school holidays have nobody down for care, set who has each day (a parent, a helper or a program, whole or split days), and track each parent's leave from need to ask, to asked, to approved. Shorter school days and pupil-free days can be planned the same way. Days given to the other parent stay unconfirmed until that parent answers yes, not sure yet (with a day they'll know by) or can't. Helpers who aren't in the app can be added with a phone number and chosen for care, drop-off and pick-up."
     }
   ]
 }

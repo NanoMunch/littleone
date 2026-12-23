@@ -472,6 +472,8 @@ export async function dropDoc(cfg, id) {
 export async function syncBoard(cfg, hooks) {
   const gh = new GitHubStore(cfg.repo, cfg.token); const key = await importAesKey(cfg.keyRaw);
   const state = Object.assign({ shas: {}, mySha: null, lastHash: '' }, (await hooks.getState()) || {});
+  // An older version skips kinds of items it doesn't know. After an update, read every phone's file again to pick them up.
+  const BOARD_KINDS = 2; if (state.kinds !== BOARD_KINDS) state.shas = {};
   const myFile = `${cfg.deviceId}.json`; const newShas = {}; let mySha = null; let pulled = 0;
   for (const f of await gh.listDir('board')) {
     if (!/^[a-f0-9]+\.json$/.test(f.name)) continue;
@@ -492,6 +494,6 @@ export async function syncBoard(cfg, hooks) {
       const fresh = await gh.getFileMeta(`board/${myFile}`); mySha = await gh.writeJSON(`board/${myFile}`, box, fresh ? fresh.sha : null, 'Sync');
     }
   }
-  await hooks.setState({ shas: newShas, mySha, lastHash: hash, lastSyncAt: Date.now() });
+  await hooks.setState({ kinds: BOARD_KINDS, shas: newShas, mySha, lastHash: hash, lastSyncAt: Date.now() });
   return pulled;
 }

@@ -11,6 +11,7 @@ import { DETAILS, DETAIL_NUMS, cleanDetail, cleanNum, hasDetail as hasMoment, de
 import { watchIcons } from './icons.js';
 import { GROUPS, NUTS, FOODS, cleanFoodCfg, allFoods, daySummary, dayTotals, EATEN, cleanSchool, isSchoolDay, nextSchoolDay, placesOn, breaksOn, PLACE_TYPES, ABSENCE, attendId, attendDay, lunchId, cleanLunchItems, itemStats, lunchIdeas, shoppingList, lunchLevel } from './food.js';
 import { REASONS, prnStatus, temps as tempReadings, unwellDays, reasonLabel, spells, sickChart, doseMs, atMs } from './sick.js';
+import { ribbonParts, ribbonSVG } from './ribbon.js';
 import { WITH_KINDS, PORTIONS, EAT_LEVELS, cleanWith, eatLevel, meals as mealsOf, breakdown as dayBreakdown, withMins, withTotals, withNotes, autoEatLevel } from './daylog.js';
 import { EFFECTS, DAY_NAMES, retestInfo, reminderIcs, slotsFor, cleanPlans, mergePlans, activeOn, isPrn, doseId, todayRows, cleanItem, sameNutrient, adherence, changePoints, beforeAfter, missedLink, effectCounts } from './meds.js';
 import { listedFor } from './meds-info.js';
@@ -682,14 +683,14 @@ function dayExtras(date) {
     else if (e.cat === 'temp') out.push({ time: e.time || '', kind: 'temp', text: `Temperature ${e.value}°` });
     else if (e.cat === 'sickday' && Array.isArray(e.reasons) && e.reasons.length) out.push({ time: '', kind: 'sick', text: `Unwell: ${e.reasons.map(reasonLabel).join(', ')}` });
     else if (e.cat === 'tick' && e.at && !e.skip && !e.member) out.push({ time: hmFromMs(e.at), kind: 'rt', text: 'Routine step done' });
-    else if (CAT[e.cat] && e.cat !== 'eating' && !['dayfeel', 'tally', 'ask', 'activity', 'screen', 'meddose', 'sidefx', 'with', 'eat', 'feedback', 'temp', 'sickday', 'lunch'].includes(e.cat)) out.push({ time: e.time || '', kind: 'log', text: `${CAT[e.cat].label}${e.title ? `: ${e.title}` : ''}` });
+    else if (CAT[e.cat] && e.cat !== 'eating' && !['dayfeel', 'tally', 'ask', 'activity', 'screen', 'meddose', 'sidefx', 'with', 'eat', 'feedback', 'temp', 'sickday', 'lunch'].includes(e.cat)) out.push({ time: e.time || '', kind: 'log', cat: e.cat, text: `${CAT[e.cat].label}${e.title ? `: ${e.title}` : ''}` });
   });
   return out;
 }
 function breakdownHTML(date) {
   const rows = dayBreakdown(allEntries(), date, [...dayExtras(date), ...attendDay(schoolCfg(), date, attEntry).map((r) => ({ time: r.absent ? '' : r.start, to: r.absent ? '' : r.end, kind: 'with', text: attendText(r) }))]);
   if (!rows.length) return '<p class="hint">Nothing logged for this day yet.</p>';
-  return `<ul class="bd-list">${rows.map((r) => `<li class="bd-${r.kind} tg-${{ eat: 'food', act: 'food', scr: 'sleep', rt: 'sleep', med: 'health', with: 'people' }[r.kind] || 'people'}"><span class="tg-dot" aria-hidden="true"></span><span class="bd-time">${r.time ? esc(fmtTime(r.time)) : ''}${r.to ? `<small>to ${esc(fmtTime(r.to))}</small>` : ''}</span><span class="bd-text">${esc(r.text)}</span></li>`).join('')}</ul>`;
+  return `<ul class="bd-list">${rows.map((r) => `<li class="bd-${r.kind} tg-${{ eat: 'food', act: 'food', scr: 'sleep', rt: 'sleep', med: 'health', with: 'people' }[r.kind] || (r.cat ? groupOf(`cat:${r.cat}`) : 'people')}"><span class="tg-dot" aria-hidden="true"></span><span class="bd-time">${r.time ? esc(fmtTime(r.time)) : ''}${r.to ? `<small>to ${esc(fmtTime(r.to))}</small>` : ''}</span><span class="bd-text">${esc(r.text)}</span></li>`).join('')}</ul>`;
 }
 export function renderBreakdownCard() {
   const box = $('#breakdown-card'); if (!box) return;
@@ -1758,9 +1759,26 @@ async function ironSettingsClick(ev, sec) {
   if (t.dataset.iron === 'on') await saveIron({ on: !!t.checked, askedAt: Date.now() }); else if (t.dataset.iron === 'food') await saveIron({ food: !!t.checked });
   sec.innerHTML = ironFieldHTML(); renderIronCard(); return true;
 }
+// The day ribbon under the header (Daylight look only): last night's sleep, school and care, meals, doses and the rest, on one line.
+function renderRibbon() {
+  const box = $('#day-ribbon'); if (!box) return;
+  if (isHelper() || isSimple()) { box.innerHTML = ''; return; }
+  const t = today(); const list = live(); const mm = (x) => { const [h, m] = x.split(':').map(Number); return h * 60 + m; }; const now = mm(nowHHMM());
+  const nights = sleepNights(list); const last = nights.find((n) => n.wakeDate === t);
+  const sleeps = nights.filter((n) => n.wakeDate === t || n.date === t).map((n) => ({ from: n.date === t ? mm(n.bed) : 0, to: n.wakeDate === t ? mm(n.wake) : 1440 }));
+  const bed = list.filter((e) => e.cat === 'sleep' && e.sleep === 'bed' && e.date === t && e.time && !nights.some((n) => n.bedId === e.id)).map((e) => mm(e.time)).sort((a, b) => b - a)[0];
+  if (bed != null && bed < now) sleeps.push({ from: bed, to: now });
+  const rows = dayBreakdown(allEntries(), t, [...dayExtras(t), ...attendDay(schoolCfg(), t, attEntry).filter((r) => !r.absent).map((r) => ({ time: r.start, to: r.end, kind: 'with', text: '' }))])
+    // Bedtime and wake-up are already the sleep block, so they don't get a dot as well.
+    .filter((r) => r.cat !== 'sleep').map((r) => (r.cat ? { ...r, lane: groupOf(`cat:${r.cat}`) } : r));
+  const ate = mealsOf(allEntries(), t).length;
+  const line = [last ? `slept ${fmtDur(last.mins)}` : '', ate ? `ate ${ate === 1 ? 'once' : ate === 2 ? 'twice' : `${ate} times`}` : ''].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'Nothing logged yet today';
+  box.innerHTML = `<button type="button" class="rb-btn" aria-label="${esc(`${line}. Open the day breakdown`)}">${ribbonSVG(ribbonParts(rows, sleeps, now))}<span class="rb-line">${esc(line)}</span></button>`;
+  $('button', box).onclick = () => openDayBreakdown(t);
+}
 export function renderToday() {
   const panel = $('#tab-today'); if (!panel) return;
-  renderSimple(); renderSickStrip(); renderIronCard(); renderLunchCard(); renderCareLine(); renderPrompts();
+  renderRibbon(); renderSimple(); renderSickStrip(); renderIronCard(); renderLunchCard(); renderCareLine(); renderPrompts();
   const now = $('#now'); const store = $('#card-store');
   NOW_ORDER.forEach((id) => { const el = document.getElementById(id); if (!el || S.sheetCard === id) return; if (el.parentNode !== store) store.appendChild(el); });
   const rows = nowRows();
@@ -2593,7 +2611,7 @@ function toast(msg, action, action2) {
 // A row of jump links at the top of Settings, so each part is one tap away.
 // Settings as a short menu: each line opens its own page with a Back button. The sections are moved, not rebuilt, so their
 // handlers keep working.
-const SKINS = [['slick', 'Slick'], ['calm', 'Calm'], ['warm', 'Warm'], ['sunny', 'Sunny'], ['night', 'Night']];
+const SKINS = [['day', 'Daylight'], ['slick', 'Slick'], ['calm', 'Calm'], ['warm', 'Warm'], ['sunny', 'Sunny'], ['night', 'Night']];
 const TILE_STYLES = [['clean', 'Clean', 'Coloured icons'], ['mono', 'Minimal', 'One colour, small dot'], ['rows', 'Grouped', 'Labelled rows']];
 function displayCfg() {
   let d = {}; try { d = JSON.parse(localStorage.getItem('lo-display') || '{}') || {}; } catch { /* ignore */ }
@@ -2609,7 +2627,7 @@ function applyDisplay() {
   const dark = d.skin === 'night' || d.dark === 'on' || (d.dark === 'auto' && !!(darkMQ && darkMQ.matches));
   r.dataset.skin = d.skin; r.dataset.mode = dark ? 'dark' : 'light';
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', ({ warm: dark ? '#120d0a' : '#3d2b1f', calm: dark ? '#121a18' : '#f3f6f4', sunny: dark ? '#2a2140' : '#ffcf5c', night: '#14161c', slick: dark ? '#1b1d3a' : '#e9ecff' })[d.skin]);
+  if (m) m.setAttribute('content', ({ day: dark ? '#10273d' : '#1b4d78', warm: dark ? '#120d0a' : '#3d2b1f', calm: dark ? '#121a18' : '#f3f6f4', sunny: dark ? '#2a2140' : '#ffcf5c', night: '#14161c', slick: dark ? '#1b1d3a' : '#e9ecff' })[d.skin]);
 }
 if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', () => applyDisplay());
 // People who were using the app before skins arrived keep the look they know until they choose.

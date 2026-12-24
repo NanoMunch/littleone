@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.49.0';
+export const APP_VERSION = '1.49.1';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2701,6 +2701,24 @@ function addSettingsJump(body) {
       applyDisplay(); renderTiles(); if (di) { toast('Changing icons…'); setTimeout(() => location.reload(), 600); }
     }
   });
+}
+// Times and dates that may be left blank get a clear button. The iPhone's own picker only has Reset, which puts the old value back.
+const CAN_BLANK = ['#mp-t0', '#mp-t1', '#mp-t2', '#mp-t3', '#mp-retest', '#wp-start', '#wp-end', '#pl-s', '#pl-e', '#at-a', '#at-l', '#at-of', '#at-ot', '[data-s="time"]', '[data-s="end"]', '[data-x="time"]',
+  '#ap-time', '#ap-until', '#ac-start', '#ac-end', '#sc-start', '#sc-end', '#off-to', '#bf-to', '#bf-start', '#bf-end', '#bs-until'].map((q) => `input.input${q}:is([type="time"], [type="date"])`).join(',');
+function watchPicks(root) {
+  const mark = () => $$('.pick', root).forEach((w) => { const i = $('input', w); const x = $('.pick-x', w); if (x.hidden !== !i.value) x.hidden = !i.value; });
+  const run = () => {
+    $$(CAN_BLANK, root).forEach((i) => {
+      if (i.parentNode.classList.contains('pick')) return;
+      const w = document.createElement('span'); w.className = 'pick'; i.replaceWith(w); w.append(i);
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'pick-x'; x.textContent = '×'; w.append(x);
+      const lab = i.getAttribute('aria-label') || (i.id && ($(`label[for="${i.id}"]`, root) || {}).textContent) || (i.type === 'date' ? 'date' : 'time'); x.setAttribute('aria-label', `Clear ${lab}`);
+      x.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); mark(); });
+    });
+    mark();
+  };
+  let queued = false; const soon = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; run(); }); } };
+  new MutationObserver(soon).observe(root, { childList: true, subtree: true }); ['input', 'change', 'click'].forEach((t) => root.addEventListener(t, soon)); run();
 }
 function openSheet(title, html, { full = false, onMount } = {}) {
   restoreSheetCard(); { const sb = $('#sheet-body'); if (sb) sb.oncount = null; }
@@ -5741,9 +5759,9 @@ function openMedSheet(id) {
     <div class="field"><label class="label" for="mp-dose">Dose</label><input class="input" id="mp-dose" maxlength="60" autocomplete="off" placeholder="e.g. 2 mg" value="${esc(cur ? cur.dose : '')}"><p class="hint dose-hint" id="mp-dose-hint" aria-live="polite"></p></div>
     ${cur ? `<div class="field" id="mp-changewrap"><label class="label" for="mp-changed">If the dose changed, from</label><input class="input" type="date" id="mp-changed" max="${today()}" value="${today()}"><p class="hint">Used only when you change the dose above. The change is marked on your charts.</p></div>` : ''}
     ${ironOn() || (cur && (cur.ironMg > 0 || IRON_RE.test(cur.name))) ? `<div class="field"><label class="label" for="mp-iron">Iron in each dose (mg, optional)</label><input class="input" id="mp-iron" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="${cur && cur.ironMg ? cur.ironMg : ''}" placeholder="e.g. 12"><p class="hint">Use the elemental iron on the label (for example 6 mg in each ml) times the ml in each dose. Your pharmacist can help. Used for the iron totals.</p></div>` : ''}
-    <div class="field"><span class="label">Times each day</span><div class="row2 time-grid">${timeInputs}</div><p class="hint">Leave all blank for "as needed".</p></div>
+    <div class="field"><span class="label">Times each day</span><div class="row2 time-grid">${timeInputs}</div><p class="hint">Tap × to clear a time. Leave all blank for "as needed".</p></div>
     <div class="field"><span class="label">Days</span><div class="chips" data-mdays>${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="chip" data-mday="${d}" aria-pressed="${days.includes(d)}">${DAY_NAMES[d]}</button>`).join('')}</div><p class="hint">Leave all unselected for every day.</p></div>
-    <div class="field"><span class="label">For as-needed medicines (optional)</span><div class="row2"><input class="input" id="mp-gap" type="number" inputmode="decimal" min="0" max="48" step="0.5" value="${cur && cur.gapH ? cur.gapH : ''}" placeholder="Hours between doses" aria-label="Minimum hours between doses"><input class="input" id="mp-max" type="number" inputmode="numeric" min="0" max="12" value="${cur && cur.max24 ? cur.max24 : ''}" placeholder="Most doses in 24 h" aria-label="Most doses in 24 hours"></div><p class="hint">Copy these from the label or your doctor. The app only counts the time; it doesn't suggest a dose. Leave blank to just show the time since the last dose.</p></div>
+    <div class="field"><span class="label">For as-needed medicines (optional)</span><div class="row2"><input class="input" id="mp-gap" type="number" inputmode="decimal" min="0" max="48" step="0.5" value="${cur && cur.gapH ? cur.gapH : ''}" placeholder="Hours apart" aria-label="Minimum hours between doses"><input class="input" id="mp-max" type="number" inputmode="numeric" min="0" max="12" value="${cur && cur.max24 ? cur.max24 : ''}" placeholder="Most doses in 24 h" aria-label="Most doses in 24 hours"></div><p class="hint">Copy these from the label or your doctor. The app only counts the time; it doesn't suggest a dose. Leave blank to just show the time since the last dose.</p></div>
     <div class="field"><label class="label" for="mp-wnote">Dose note from the doctor (optional)</label><input class="input" id="mp-wnote" maxlength="200" autocomplete="off" placeholder="e.g. 7.5 ml for 15 kg, checked by GP 1 Nov" value="${esc(cur ? cur.weightNote : '')}"></div>
     <div class="field"><span class="label">Supply (optional)</span><div class="row2 three"><input class="input" id="mp-supply" type="number" inputmode="numeric" min="0" value="${cur && cur.supply != null ? cur.supply : ''}" placeholder="Doses left" aria-label="Doses left"><input class="input" id="mp-low" type="number" inputmode="numeric" min="0" value="${cur && cur.lowAt ? cur.lowAt : ''}" placeholder="Warn at" aria-label="Warn when this many are left"><input class="input" id="mp-rep" type="number" inputmode="numeric" min="0" value="${cur && cur.repeats != null ? cur.repeats : ''}" placeholder="Repeats" aria-label="Repeats left on the prescription"></div><p class="hint">Doses left goes down by one each time you mark it given.</p></div>
     <div class="field"><label class="label" for="mp-start">Started on</label><input class="input" type="date" id="mp-start" max="${today()}" value="${esc(cur ? cur.start : today())}"></div>
@@ -6175,6 +6193,7 @@ async function init() {
   registerSW();
   setupFolds();
   applyDisplay();
+  watchPicks(document.body);
   if (displayCfg().icons !== 'emoji') watchIcons(document.body);
   document.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="updates"]')) openUpdates(); else if (ev.target.closest('[data-act="food-set"]')) openFoodSettings(); else if (ev.target.closest('[data-act="school-set"]')) openSchoolSettings(); });
   pruneLunchPhotos();

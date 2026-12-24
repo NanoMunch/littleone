@@ -1,5 +1,5 @@
 {
-  "version": "1.49.0",
+  "version": "1.49.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -292,6 +292,10 @@
     {
       "date": "2026-12-24",
       "notes": "1.49.0 Family board: the day you are looking at comes straight after any question, the whole holiday break shows as one strip of coloured squares, and the month, arrows and Add sit on one line. Tap the month name to open the whole month."
+    },
+    {
+      "date": "2026-12-24",
+      "notes": "1.49.1 Times and dates that can be left blank now have an × to clear them (medicine times, routine steps, appointments, attendance, board dates). The Save button at the bottom of some forms was drawn in the background colour, so it looked like an empty block over the form; it shows properly again."
     }
   ]
 }

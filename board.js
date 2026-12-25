@@ -67,7 +67,8 @@ const get = (id) => { const x = items.get(id); return x && !x.deleted ? x : null
 const windows = typeof BroadcastChannel === 'function' ? new BroadcastChannel(DEMO ? 'lo-board-demo' : 'lo-board') : null;
 const persist = async () => { await kvSet('board', [...items.values()]); await kvSet('boardQ', { up, del, was }); if (windows) windows.postMessage(1); };
 const reread = async () => { (await kvGet('board') || []).forEach((x) => { const c = cleanItem(x); if (c) items.set(c.id, mergeItem(items.get(c.id), c)); }); };
-async function save(list) { await reread(); for (const x of [].concat(list)) { const c = cleanItem(x); if (c) { items.set(c.id, c); if (c.by === me) delete was[c.id]; } } await persist(); H.schedule(400); draw(); }
+const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+async function save(list, hold) { await reread(); for (const x of [].concat(list)) { const c = cleanItem(x); if (c) { items.set(c.id, c); if (c.by === me) delete was[c.id]; } } await persist(); H.schedule(400); if (hold) setTimeout(draw, hold); else draw(); }
 const now = () => Date.now();
 // A change always counts as newer than what it changes, even if this phone's clock is a little behind the other one.
 const after = (id) => Math.max(now(), ((items.get(id) || {}).updatedAt || 0) + 1);
@@ -144,7 +145,7 @@ const dayList = (n, ap) => [...all('school').map((p) => schoolOn(p, n)).filter(B
 // Each day is its own item, so both parents can fill in different days at the same time without losing anything.
 const PUBLIC = { '2026-12-25': 'Christmas Day', '2026-12-28': 'Boxing Day holiday', '2027-01-01': "New Year's Day", '2027-01-26': 'Australia Day', '2027-03-08': 'Labour Day', '2027-03-26': 'Good Friday', '2027-03-29': 'Easter Monday', '2027-06-14': "King's Birthday", '2027-11-02': 'Melbourne Cup', '2027-12-27': 'Christmas holiday', '2027-12-28': 'Boxing Day holiday', '2028-01-03': "New Year's Day holiday", '2028-01-26': 'Australia Day' };
 const BREAKS = [['summer26', 'Summer holidays', '2026-12-19', '2027-01-27'], ['autumn27', 'Autumn holidays', '2027-03-26', '2027-04-11'], ['winter27', 'Winter holidays', '2027-06-26', '2027-07-11'], ['spring27', 'Spring holidays', '2027-09-18', '2027-10-03'], ['summer27', 'Summer holidays 2027', '2027-12-18', '2028-01-27']];
-let brk = ''; let picked = new Set();
+let brk = ''; let picked = new Set(); let just = new Set(); let opening = false; // just: days that have only now changed, so they fill in once
 const LEAVE = { need: 'Need to ask', asked: 'Asked', ok: 'Approved' };
 const here = (w) => w === '?' || !!get(w); // someone who has since been deleted can't be looking after anyone
 const careOf = (d) => { const c = get(`care-${d}`); if (!c || !(here(c.p) || here(c.q))) return null; return here(c.p) && (!c.q || here(c.q)) ? c : { ...c, p: here(c.p) ? c.p : '?', q: c.q && !here(c.q) ? '?' : c.q }; };
@@ -193,7 +194,7 @@ function ranges(l) {
   return out.map((x) => (x.a === x.b ? `${short(x.a)}${x.part ? ` (${x.part})` : ''}` : `${short(x.a)} to ${short(x.b)}`));
 }
 const SAYS = { wait: 'not confirmed yet', maybe: 'not sure yet', no: "can't do it" };
-const careWho = (c) => { const one = (k, l) => { const i = c[k]; const a = answer(c, k); return a === 'none' ? 'still to decide' : `${esc(nm(i))}${a !== 'yes' ? `, ${SAYS[a]}` : l ? `, leave ${LEAVE[l].toLowerCase()}` : ''}`; }; return c.q ? `Morning: ${one('p', c.l)}. Afternoon: ${one('q', c.m)}` : one('p', c.l); };
+const careWho = (c) => { const one = (k, l) => { const i = c[k]; const a = answer(c, k); return a === 'none' ? 'still to decide' : `${esc(nm(i))}${a !== 'yes' ? `, ${SAYS[a]}` : l ? `, ${LEFT[l].toLowerCase()}` : ''}`; }; return c.q ? `Morning: ${one('p', c.l)}. Afternoon: ${one('q', c.m)}` : one('p', c.l); };
 const askNote = (c) => { const k = halves(c); const a = k.map((x) => answer(c, x)); return `${a.includes('maybe') && c.know ? `<p class="${c.know < today() ? 'b-warn' : 'b-soft'}">Will know by ${short(c.know)}</p>` : ''}${a.includes('wait') && c.ans ? `<p class="${c.ans < today() ? 'b-warn' : 'b-soft'}">Answer needed by ${short(c.ans)}</p>` : ''}${c.why && a.some((x) => x !== 'wait') ? `<p class="b-pre">“${esc(c.why)}”</p>` : ''}`; };
 const call = (c) => halves(c).map((k) => get(c[k])).filter((h) => h && h.phone).map((h) => `<p><a href="tel:${esc(h.phone.replace(/[^\d+]/g, ''))}">Call ${esc(h.name)}, ${esc(h.phone)}</a></p>`).join('');
 // The open questions for one parent, by who they're about: themselves first, then anyone they're checking with.
@@ -231,10 +232,21 @@ function choiceList(ds) {
   const g = []; ds.forEach((d) => { const l = cans(d); const key = l.map((x) => [x.w, x.a, x.know, x.why].join()).join(';'); const had = g.find((x) => x.key === key); if (had) had.ds.push(d); else g.push({ key, ds: [d], l }); });
   return g.map((x) => `<div class="b-box b-choose"><h3>${ranges(x.ds.map((d) => ({ d, w: 1 }))).join('<br>')}</h3><p class="b-soft">${x.l.length} ${x.l.length === 1 ? 'person' : 'people'} to decide between</p>${x.l.map((c) => { const helper = !isAdult(c.w); const at = `data-i="${c.w}" data-d="${x.ds.join(' ')}"`; return `<div class="b-lv"><div>${chip(c.w)}${helper ? `<select class="select" data-might="${c.w}" data-d="${x.ds.join(' ')}" aria-label="Has ${esc(nm(c.w))} answered?">${[['', 'Not asked yet'], ['wait', 'Asked'], ['yes', 'Can do it'], ['maybe', 'Not sure yet'], ['no', "Can't"]].map(([k, n]) => `<option value="${k}" ${k === c.a ? 'selected' : ''}>${n}</option>`).join('')}</select>${c.ask && ['wait', 'maybe'].includes(c.a) ? `<p class="b-soft">${c.ask === me ? 'You are' : `${esc(nm(c.ask))} is`} checking with them${c.a === 'maybe' && c.know ? `, will know by ${short(c.know)}` : ''}</p>` : ''}` : `<p class="${c.a === 'no' ? 'b-warn' : ''}">${c.w === me ? 'You: ' : ''}${MIGHT[c.a]}${c.a === 'maybe' && c.know ? `, will know by ${short(c.know)}` : ''}</p>`}${c.why ? `<p class="b-soft">“${esc(c.why)}”</p>` : ''}</div>${c.a === 'no' ? '' : btn('choose', c.w === me ? 'Choose me' : `Choose ${esc(nm(c.w))}`, at, c.a === 'yes' ? 'main' : '')}</div>`; }).join('')}${btn('careday', 'Change who might', `data-d="${x.ds.join(' ')}"`, 'txt')}</div>`).join('');
 }
+const LEFT = { need: 'Leave still to ask for', asked: 'Leave asked for', ok: 'Leave approved' };
+const hand = (w, a, top, line, sub) => { const p = w && w !== '?' ? get(w) : null; return `<div class="b-hand ${p ? `pc${p.c}${a === 'yes' ? '' : ' wait'}` : 'open'}"><span>${top}</span><b>${line}</b>${sub ? `<span>${sub}</span>` : ''}</div>`; };
+const hands = (say, l) => `<h3 class="sr-only">${say}</h3><div class="b-hands" aria-hidden="true">${l.join('')}</div>`; // the sentence is for screen readers, the blocks for everyone else
+function careHands(b, c) {
+  if (!c) return hands('Nobody down for care yet', [hand('', '', esc(b.title), `Nobody has ${esc(kidNames())} yet`)]);
+  return hands(careWho(c), halves(c).map((k, i) => { const a = answer(c, k); const lv = c[k === 'p' ? 'l' : 'm']; const w = c[k]; const top = c.q ? (i ? 'Afternoon' : 'Morning') : esc(b.title);
+    const K = esc(kidNames()); const N = esc(nm(w)); const I = w === me;
+    if (a === 'none' || a === 'no') return hand('?', '', top, a === 'none' ? 'Still to decide' : `${I ? 'You' : N} can't have ${K}`, a === 'no' ? 'Someone else is needed' : ''); // only a yes is stated as a fact
+    return hand(w, a, top, a === 'yes' ? `${I ? 'You have' : `${N} has`} ${K}` : a === 'wait' ? (I ? `Can you have ${K}?` : `Waiting on ${N}`) : I ? "You weren't sure yet" : `${N} isn't sure yet`, a === 'yes' ? LEFT[lv] || '' : 'Not confirmed yet'); }));
+}
+const schoolHands = (e) => { const say = (id, l) => (id ? `${l}: ${here(id) && id !== '?' ? esc(nm(id)) : 'still to decide'}` : ''); const one = (id, l, t) => (id ? hand(here(id) ? id : '?', 'yes', `${l}${t ? ` ${t12(t)}` : ''}`, here(id) && id !== '?' ? esc(nm(id)) : 'Still to decide') : ''); return e.drop || e.pick ? hands([say(e.drop, 'Drop-off'), say(e.pick, 'Pick-up')].filter(Boolean).join('. '), [one(e.drop, 'Drop-off', e.start), one(e.pick, 'Pick-up', e.end)].filter(Boolean)) : ''; };
 function careLine(d) {
   const b = breaks().find((x) => x.days.includes(d)); if (!b || d < today()) return ''; const c = careOf(d); if (!c && PUBLIC[d]) return '';
   if (undecided(d)) return `<h3 class="${choosing(d) ? '' : 'b-warn'}">${choosing(d) ? 'Care is still to decide' : 'Nobody can have this day yet'}</h3>${choiceList([d])}${btn('care', 'See the whole break', `data-i="${b.id}"`, 'txt')}`;
-  return `<article class="b-item"><time>Care</time><div>${covered(c) || pending(c) ? `<h3>${careWho(c)}</h3>` : `<h3 class="b-warn">${c ? careWho(c) : 'Nobody down for care yet'}</h3>`}${c ? askNote(c) + call(c) : ''}${c && c.note ? `<p class="b-pre">${esc(c.note)}</p>` : ''}<p class="b-soft">${esc(b.title)}</p><div class="b-row">${btn('careday', c ? 'Change' : 'Set care', `data-d="${d}"`)}${btn('care', 'See the whole break', `data-i="${b.id}"`, 'txt')}</div></div></article>`;
+  return `<div class="b-day">${careHands(b, c)}${c ? askNote(c) + call(c) : ''}${c && c.note ? `<p class="b-pre">${esc(c.note)}</p>` : ''}<div class="b-row">${btn('careday', c ? 'Change' : 'Set care', `data-d="${d}"`, c && !halves(c).some((k) => ['none', 'no'].includes(answer(c, k))) ? 'txt' : 'box')}${btn('care', 'See the whole break', `data-i="${b.id}"`, 'txt')}</div></div>`;
 }
 // The whole break in one line: a square for each weekday still to come, in the colour of whoever has it. The sentence is there for screen readers.
 function tally(b) {
@@ -244,7 +256,7 @@ function tally(b) {
   const part = (x, k) => { const a = answer(x, k); const p = get(x[k]); return p && ['yes', 'wait', 'maybe'].includes(a) ? `pc${p.c}${a === 'yes' ? '' : ' wait'}` : 'gap'; };
   const sq = l.map((d, i) => { const x = careOf(d); return `<i ${i && mon(d) !== mon(l[i - 1]) ? 'class="b-mon"' : ''}>${(choosing(d) ? ['dec'] : x ? halves(x).map((k) => part(x, k)) : ['gap']).map((k) => `<u class="${k}"></u>`).join('')}</i>`; }).join('');
   const key = [[ok, 'on', 'confirmed'], [w, 'wait', 'waiting'], [c, 'dec', 'to decide'], [g, 'gap', g === 1 ? 'needs care' : 'need care']].filter((x) => x[0]).map(([n, k, t]) => `<span><u class="${k}"></u>${n} ${t}</span>`).join('');
-  return `<p class="sr-only">${said}</p><div class="b-strip" aria-hidden="true">${sq}</div>${g || w || c ? `<div class="b-key" aria-hidden="true">${key}</div>` : `<p aria-hidden="true">${said}</p>`}`;
+  return `<p class="sr-only">${said}</p><div class="b-strip ${g || w || c ? '' : `all ${just.size ? 'just' : ''}`}" aria-hidden="true">${sq}</div>${g || w || c ? `<div class="b-key" aria-hidden="true">${key}</div>` : `<p class="b-all" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7"/></svg>${said}</p>`}`;
 }
 function careBox() {
   const b = breaks()[0]; if (!b) return ''; const w = adults().map((p) => [p, leaveOf(b, p.id).filter((x) => x.st !== 'ok')]).filter((x) => x[1].length);
@@ -261,7 +273,7 @@ function drawCare() {
     const c = careOf(d); const past = d < today(); const ph = PUBLIC[d]; const on = picked.has(d); const col = (i) => (get(i) ? `pc${get(i).c}` : 'none');
     const might = undecided(d) ? cans(d) : []; const sign = { yes: ' ✓', maybe: ' ?', wait: ' …', no: '', '': '' };
     const inner = might.length ? `<small class="b-dec">${choosing(d) ? 'Decide' : 'No one yet'}</small>${might.slice(0, 4).map((x) => `<b class="might mc${get(x.w).c} ${x.a}">${esc(get(x.w).name)}${sign[x.a]}</b>`).join('')}${might.length > 4 ? `<small>+${might.length - 4} more</small>` : ''}` : c ? (c.q ? `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b><b class="${col(c.q)}${wc(c, 'q')}">${nmS(c.q)}</b>${tag(c)}` : `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b>${tag(c)}`) : ph ? '<small>Public holiday</small>' : past ? '' : '<small class="b-warn">No care</small>';
-    return `<button type="button" data-b="cday" data-d="${d}" aria-pressed="${on}" ${past ? 'disabled' : ''} class="${might.length ? 'dec' : ''}" aria-label="${long(d)}: ${might.length ? `to decide between ${might.map((x) => `${esc(get(x.w).name)}, ${MIGHT[x.a]}`).join('; ')}` : c ? careWho(c) : ph || (past ? 'past' : 'no care yet')}"><span>${+d.slice(8)}</span>${inner}${extra(d)}</button>`;
+    return `<button type="button" data-b="cday" data-d="${d}" aria-pressed="${on}" ${past ? 'disabled' : ''} class="${might.length ? 'dec' : ''} ${just.has(d) ? 'just' : ''}" aria-label="${long(d)}: ${might.length ? `to decide between ${might.map((x) => `${esc(get(x.w).name)}, ${MIGHT[x.a]}`).join('; ')}` : c ? careWho(c) : ph || (past ? 'past' : 'no care yet')}"><span>${+d.slice(8)}</span>${inner}${extra(d)}</button>`;
   };
   const mon = (a, z) => (a.slice(5, 7) === z.slice(5, 7) ? `${+a.slice(8)} to ${fmt(z, { day: 'numeric', month: 'long' })}` : `${fmt(a, { day: 'numeric', month: 'short' })} to ${fmt(z, { day: 'numeric', month: 'short' })}`);
   const ask = adults().filter((p) => p.id !== me).map((p) => { const L = owes(b, p.id); if (!L.length) return ''; const by = L.map((c) => c.ans).filter(Boolean).sort()[0]; const kn = L.map((c) => c.know).filter(Boolean).sort(); return `<div class="b-box"><div class="b-row sp">${chip(p.id)}<b>${days(new Set(L.map((c) => c.date)).size)} not confirmed</b></div>${byWho(L, p.id).map(([w, x]) => `<p>${w ? `<b>Checking with ${esc(nm(w))}</b><br>` : ''}${ranges(x.map((c) => ({ d: c.date, w: 1 }))).join('<br>')}</p>`).join('')}${by ? `<p class="${by < today() ? 'b-warn' : 'b-soft'}">Answer needed by ${short(by)}</p>` : ''}${kn.length ? `<p class="b-soft">Said they'll know by ${short(kn[kn.length - 1])}</p>` : ''}${btn('remind', SHARE ? 'Send a reminder' : 'Copy a reminder to send', `data-i="${p.id}"`)}</div>`; }).join('');
@@ -298,6 +310,7 @@ function careForm(list) {
         if (extra) { const old1 = [...adults(), ...all('helper')].find((h) => h.name.toLowerCase() === extra.toLowerCase()); if (old1) { ids.push(old1.id); if (!isAdult(old1.id)) vias[old1.id] = $('bc-via-new').value; } else { const h = fresh({ id: uid(), t: 'helper', name: extra, c: 3 + (all('helper').length % 3) }); made.push(h); ids.push(h.id); vias[h.id] = $('bc-via-new').value; } }
         list.forEach((d) => { const now1 = cans(d); [...new Set(ids)].forEach((w) => { const o = now1.find((x) => x.w === w); const v1 = vias[w] || ''; if (o) { const open1 = ['', 'wait'].includes(o.a); const moved = !isAdult(w) && open1 && v1 !== (o.ask === me ? '' : o.ask); if (moved || (o.a === 'wait' && ans && o.ans !== ans)) may.push(fresh({ ...o, ask: moved ? v1 : o.ask, a: moved ? (v1 ? 'wait' : '') : o.a, ans: moved && !v1 ? '' : ans || o.ans })); } else may.push(fresh({ id: `can-${d}-${w}`, t: 'can', date: d, w, ask: isAdult(w) ? '' : v1, a: w === me ? 'maybe' : isAdult(w) || v1 ? 'wait' : '', ans: (w !== me && isAdult(w)) || v1 ? ans : '' })); }); now1.filter((x) => !ids.includes(x.w)).forEach((x) => may.push(fresh({ id: x.id, t: 'can', date: d, w: x.w, deleted: true }))); });
       }
+      just = new Set(list); setTimeout(() => just.clear(), 900);
       await save([...made, ...list.map((d) => {
         const c = careOf(d); const put1 = (k, w, l) => (w === me ? ['yes', l] : !isAdult(w) ? ['', ''] : c && c[k] === w && answer(c, k) === 'yes' ? ['yes', c[k === 'p' ? 'l' : 'm']] : ['wait', '']); // a yes already given stays; anything else is asked again
         const [pc, l] = put1('p', a[0], a[1]); const [qc, m] = put1('q', z[0], z[1]); return fresh({ id: `care-${d}`, t: 'care', date: d, p: a[0], l, pc, q: z[0], m, qc, note, ans: [pc, qc].includes('wait') ? ans : '', know: '', why: '' });
@@ -313,14 +326,15 @@ const put = (id, h) => {
   el._h = h; el.innerHTML = h; const next = key && el.querySelector(key); if (next) next.focus({ preventScroll: true }); // a redraw must not send the keyboard or VoiceOver back to the top
 };
 const btn = (a, l, x = '', c = '') => `<button type="button" class="b-btn ${c}" data-b="${a}" ${x}>${l}</button>`;
-const run = (id, l) => (!id ? '' : !here(id) || id === '?' ? `<p class="b-warn">${l}: still to decide</p>` : `<p>${l}: <b>${esc(nm(id))}</b></p>`);
+const you = (id) => `<span class="b-chip pc${get(id).c}">${esc(nm(id))}</span>`;
+const run = (id, l) => (!id ? '' : !here(id) || id === '?' ? `<p class="b-warn">${l}: still to decide</p>` : `<p>${l}: ${you(id)}</p>`);
 // The hours to show on one day of an event. A sleepover starts at 5pm on Saturday and finishes at 10am on Sunday, not both on each day.
 const hours = (e, day) => { const long1 = e.to && !e.repeat && e.to > e.date; if (long1 && day !== e.date && day !== e.to) return []; if (long1 && day === e.to) return e.end ? [`Until ${t12(e.end)}`] : []; return !e.start ? [] : long1 || !e.end ? [t12(e.start)] : [t12(e.start), `to ${t12(e.end)}`]; };
 function card(e, day, withDate) {
-  const hrs = hours(e, day); const time = hrs.join(' '); const when = withDate ? `${short(day)}<small>${away(day)}</small>${time ? `<small>${time}</small>` : ''}` : hrs.length ? `${hrs[0]}${hrs[1] ? `<small>${hrs[1]}</small>` : ''}` : 'All day';
+  const hrs = hours(e, day); const time = hrs.join(' '); const when = withDate ? `<span>${fmt(day, { weekday: 'short' })}</span><b>${+day.slice(8)}</b><span>${fmt(day, { month: 'short' })}</span>` : hrs.length ? `${hrs[0]}${hrs[1] ? `<small>${hrs[1]}</small>` : ''}` : 'All day';
   const place = e.place ? `<p><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.place)}" target="_blank" rel="noopener noreferrer">${esc(e.place)}</a></p>` : '';
-  const head = `<article class="b-item"><time>${when}</time><div><h3>${esc(e.title)}</h3>${e.who.length ? `<div class="b-row">${e.who.map(chip).join('')}</div>` : ''}`;
-  if (e.school) return `${head}${e.off ? '<p class="b-warn">No school this day</p>' : e.changed ? '<p class="b-tag">Different times this day</p>' : ''}${run(e.drop, 'Drop-off')}${run(e.pick, 'Pick-up')}${e.note ? `<p class="b-pre">${esc(e.note)}</p>` : ''}<div class="b-row">${btn('oneday', 'Change this day', `data-i="${e.id}" data-d="${day}"`)}</div></div></article>`;
+  const head = `<article class="b-item ${withDate ? 'soon' : ''}"><time ${withDate ? `datetime="${day}" class="b-date ${withDate === 'again' ? 'again' : ''}"` : ''}>${when}</time><div><h3>${esc(e.title)}</h3>${withDate ? `<p class="b-when">${away(day)[0].toUpperCase()}${away(day).slice(1)}${time ? `, ${time}` : ''}</p>` : ''}${e.who.length ? `<div class="b-row">${e.who.map(chip).join('')}</div>` : ''}`;
+  if (e.school) return `${head}${e.off ? '<p class="b-warn">No school this day</p>' : e.changed ? '<p class="b-tag">Different times this day</p>' : ''}${withDate ? run(e.drop, 'Drop-off') + run(e.pick, 'Pick-up') : ''}${e.note ? `<p class="b-pre">${esc(e.note)}</p>` : ''}<div class="b-row">${btn('oneday', 'Change this day', `data-i="${e.id}" data-d="${day}"`)}</div></div></article>`;
   if (e.appt) {
     const r = get(`ap-${e.id}`);
     return `${head}${place}${run(r && r.drop, 'Taking them')}<p class="b-soft">Appointment from the journal</p><div class="b-row">${btn('taking', r && r.drop ? 'Change who' : "Who's taking them?", `data-i="${e.id}"`)}${btn('appt', 'Open', `data-i="${e.id}"`, 'txt')}</div></div></article>`;
@@ -329,7 +343,7 @@ function card(e, day, withDate) {
   return `${head}${e.to && !e.repeat ? `<p class="b-soft">Until ${short(e.to)}</p>` : ''}${place}${run(e.drop, 'Drop-off')}${run(e.pick, 'Pick-up')}${e.notes ? `<p class="b-pre">${esc(e.notes)}</p>` : ''}${docs}${isNew(e) && was[e.id] && !was[e.id].gone ? `<p class="b-chg">${changes(was[e.id], e).map(esc).join('<br>')}</p>` : ''}${seenLine(e)}<div class="b-row">${got(e)}${btn('edit', 'Edit', `data-i="${e.id}"`)}${btn('cal', 'Add to calendar', `data-i="${e.id}"`, 'txt')}${e.repeat ? btn('skip', 'Skip this day', `data-i="${e.id}" data-d="${day}"`, 'txt') : ''}</div></div></article>`;
 }
 function task(t) {
-  return `<article class="b-item b-task ${t.done ? 'done' : ''}"><button type="button" class="b-tick" role="checkbox" aria-checked="${t.done}" aria-label="Done: ${esc(t.title)}" data-b="tick" data-i="${t.id}">${t.done ? '✓' : ''}</button><div><h3>${esc(t.title)}</h3><div class="b-row">${t.owner ? chip(t.owner) : '<span class="b-soft">Either of you</span>'}${t.due ? `<span class="${!t.done && t.due < today() ? 'b-warn' : 'b-soft'}">Due ${short(t.due)}${t.done ? '' : `, ${away(t.due)}`}</span>` : ''}</div>${t.notes ? `<p class="b-pre">${esc(t.notes)}</p>` : ''}${t.done ? `<p class="b-soft">Done by ${esc(nm(t.doneBy))}</p>` : seenLine(t)}<div class="b-row">${t.done ? '' : got(t)}${btn('edit', 'Edit', `data-i="${t.id}"`)}</div></div></article>`;
+  return `<article class="b-item b-task ${t.done ? 'done' : ''}"><button type="button" class="b-tick ${get(t.owner) ? `mc${get(t.owner).c}` : ''}" role="checkbox" aria-checked="${t.done}" aria-label="Done: ${esc(t.title)}" data-b="tick" data-i="${t.id}">${t.done ? '✓' : ''}</button><div><h3>${esc(t.title)}</h3><div class="b-row">${t.owner ? chip(t.owner) : '<span class="b-soft">Either of you</span>'}${t.due ? `<span class="${!t.done && t.due < today() ? 'b-warn' : 'b-soft'}">Due ${short(t.due)}${t.done ? '' : `, ${away(t.due)}`}</span>` : ''}</div>${t.notes ? `<p class="b-pre">${esc(t.notes)}</p>` : ''}${t.done ? `<p class="b-soft">Done by ${esc(nm(t.doneBy))}</p>` : seenLine(t)}<div class="b-row">${t.done ? '' : got(t)}${btn('edit', 'Edit', `data-i="${t.id}"`)}</div></div></article>`;
 }
 // What the other parent changed since you last looked, in words.
 const does = (id, l) => (!id ? `No ${l} needed now` : id === '?' || !here(id) ? `${l[0].toUpperCase()}${l.slice(1)} is back to still to decide` : id === me ? `You're doing ${l} now` : `${get(id).name} is doing ${l} now`);
@@ -366,24 +380,37 @@ function careNews() {
 }
 const terms = () => (get('vic27-0') || today() > '2027-12-17' ? '' : `<div class="b-box"><h2>Add the 2027 term dates</h2><p>For Victorian government schools. Students start Thursday 28 January. Preps often start later or on shorter days, so check with your school.</p><div class="b-row">${btn('terms', 'Add term dates', '', 'main')}<a href="https://www.vic.gov.au/school-term-dates-and-holidays-victoria" target="_blank" rel="noopener noreferrer">See the source</a></div></div>`);
 
+// Sleeps until your child's first day, then until the next school holidays once they're close.
+function sleeps() {
+  const t = num(today()); const kid = kids()[0]; if (!kid) return ''; let d = ''; let what = ''; let at = '';
+  for (const p of all('school')) {
+    const from = [p.from, ...p.special.filter((y) => !y.off).map((y) => y.date)].filter(Boolean).sort()[0]; if (!from || num(from) < t || num(from) - t > 90) continue;
+    let y = null; let n = num(from); for (; n < num(from) + 14 && !(y && !y.off); n++) y = schoolOn(p, n); if (!y || y.off) continue; n--; if (d && num(d) <= n) continue;
+    const names = p.who.map((i) => get(i)).filter(Boolean).map((k) => k.name).join(' and ') || kid.name; d = str(n); what = `${names} ${/ and /.test(names) ? 'start' : 'starts'} ${/school|primary|college|grammar|prep/i.test(p.title) ? 'school' : p.title}`; at = y.start;
+  }
+  if (!d) { const b = breaks().find((x) => BREAKS.some(([k]) => `hol-${k}` === x.id) && x.from > today() && num(x.from) - t <= 14); if (b) { d = b.from; what = `the ${b.title.toLowerCase().replace(/ \d+$/, '')}`; } }
+  if (!d) return ''; const n = num(d) - t; const sub = `${long(d)}${at ? `, ${t12(at)}` : ''}`;
+  return `<button type="button" class="b-sleeps pc${kid.c}" data-b="goto" data-d="${d}">${n ? `<b>${n}</b>` : ''}<span>${n ? `${n === 1 ? 'sleep' : 'sleeps'} until ${esc(what)}` : `${esc(what)} today`}<small>${sub}</small></span></button>`;
+}
 function drawDates() {
   const n = num(sel); let a; let len;
   if (month) { const f = num(`${sel.slice(0, 8)}01`); a = f - wd(f); len = 42; } else { a = n - wd(n); len = 7; }
   const ap = appts(str(Math.min(a, n)), str(Math.max(a + len, n + 400)));
-  let g = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<i>${x}</i>`).join('');
+  let g = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<i>${x}</i>`).join(''); const off = new Set(breaks().flatMap((b) => b.days));
+  const own = (d, ev) => { const c = d < today() || off.has(d) ? careOf(d) : null; if (c) return halves(c).map((k) => [c[k], answer(c, k), c.q ? (k === 'p' ? 'morning' : 'afternoon') : 'care']); const y = ev.find((e) => e.school && !e.off && (e.drop || e.pick)); return y ? [[y.drop, 'yes', 'drop-off'], [y.pick, 'yes', 'pick-up']] : []; };
   for (let i = a; i < a + len; i++) {
-    const d = str(i); const ev = dayList(i, ap); const ps = [...new Set(ev.flatMap((e) => e.who))].slice(0, 4);
-    g += `<button type="button" data-b="pick" data-d="${d}" aria-pressed="${d === sel}" class="${d === today() ? 'today' : ''} ${month && d.slice(0, 7) !== sel.slice(0, 7) ? 'out' : ''}" aria-label="${long(d)}, ${ev.length} ${ev.length === 1 ? 'item' : 'items'}">${+d.slice(8)}<span>${ps.length ? ps.map((p) => `<b class="pc${get(p) ? get(p).c : 0}"></b>`).join('') : ev.length ? '<b class="pcx"></b>' : ''}</span></button>`;
+    const d = str(i); const ev = dayList(i, ap); const ps = [...new Set(ev.flatMap((e) => e.who))].slice(0, 4); const ow = own(d, ev).map(([w, a, l]) => [w && w !== '?' && get(w), a, l, w]);
+    g += `<button type="button" data-b="pick" data-d="${d}" aria-pressed="${d === sel}" class="${d === today() ? 'today' : ''} ${month && d.slice(0, 7) !== sel.slice(0, 7) ? 'out' : ''}" aria-label="${long(d)}, ${ev.length} ${ev.length === 1 ? 'item' : 'items'}${ow.filter((x) => x[0]).map((x) => `, ${x[2]} ${esc(nm(x[3]))}${x[1] === 'yes' ? '' : ' not confirmed'}`).join('')}">${+d.slice(8)}<span>${ps.length ? ps.map((p) => `<b class="pc${get(p) ? get(p).c : 0}"></b>`).join('') : ev.length ? '<b class="pcx"></b>' : ''}</span>${ow.some((x) => x[0]) ? `<em>${ow.map((x) => `<u class="${x[0] ? `pc${x[0].c}${x[1] === 'yes' ? '' : ' wait'}` : ''}"></u>`).join('')}</em>` : ''}</button>`;
   }
   const t0 = num(today()); const gone = month ? today().slice(0, 7) !== sel.slice(0, 7) : t0 < a || t0 >= a + len; const title = fmt(sel, { month: 'long', year: 'numeric' });
-  put('b-top', `<div class="b-one"><h2><button type="button" class="b-mth" data-b="mode" aria-expanded="${month}" aria-label="${title}. ${month ? 'Show week' : 'Show month'}">${title}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${month ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button></h2>${btn('step', '‹', 'data-k="-1" aria-label="Earlier"')}${btn('step', '›', 'data-k="1" aria-label="Later"')}${btn('add', '+', 'aria-label="Add a date"', 'main')}</div><div class="b-cal ${month ? 'm' : ''}">${g}</div>${gone ? btn('today', 'Back to today', '', 'txt') : ''}`);
+  put('b-top', `<div class="b-one"><h2><button type="button" class="b-mth" data-b="mode" aria-expanded="${month}" aria-label="${title}. ${month ? 'Show week' : 'Show month'}">${title}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${month ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button></h2>${btn('step', '‹', 'data-k="-1" aria-label="Earlier"')}${btn('step', '›', 'data-k="1" aria-label="Later"')}${btn('add', '+', 'aria-label="Add a date"', 'main')}</div><div class="b-cal ${month ? 'm' : ''} ${opening ? 'in' : ''}">${g}</div>${gone ? btn('today', 'Back to today', '', 'txt') : ''}`);
   const nw = news(); const ev = dayList(n, ap); const due = all('task').filter((t) => !t.done && t.due && (t.due === sel || (sel === today() && t.due < sel))).sort((x, y) => x.due.localeCompare(y.due));
   const sc = H.profile().school; const places = all('school').some((p) => p.from) ? [] : sc && sc.on && Array.isArray(sc.places) && Array.isArray(sc.off) ? placesOn(sc, sel) : [];
   const soon = []; const had = new Set(); for (let i = n + 1; i < n + 400 && soon.length < 6; i++) for (const e of dayList(i, ap)) if (soon.length < 6 && !had.has(e.key || e.id)) { had.add(e.key || e.id); soon.push([e, str(i)]); }
   put('b-body', `${stuckBox()}${askBox()}
   <h2>${sel === today() ? 'Today, ' : ''}${long(sel)}</h2>${PUBLIC[sel] ? `<p class="b-soft">${PUBLIC[sel]}, public holiday</p>` : ''}${places.map((p) => `<p class="b-soft">${esc(p.name)}${p.start ? `, ${t12(p.start)}${p.end ? ` to ${t12(p.end)}` : ''}` : ''}</p>`).join('')}
-  ${ev.map((e) => card(e, sel)).join('')}${due.map(task).join('')}${careLine(sel)}${ev.length + due.length ? '' : `<p class="b-soft">Nothing else on the board for this day.</p>`}
-  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${careBox()}${soon.length ? `<h2>Coming up</h2>${soon.map(([e, d]) => card(e, d, true)).join('')}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
+  ${careLine(sel)}${ev.filter((e) => e.school && !e.off).map(schoolHands).join('')}${ev.map((e) => card(e, sel)).join('')}${due.map(task).join('')}${ev.length + due.length ? '' : `<p class="b-soft">Nothing else on the board for this day.</p>`}${sel === today() ? sleeps() : ''}
+  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${careBox()}${soon.length ? `<h2>Coming up</h2>${soon.map(([e, d], i) => card(e, d, i && soon[i - 1][1] === d ? 'again' : true)).join('')}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
 }
 const stuckBox = () => { const e = stuck(); if (!e) return ''; const o = adults().filter((p) => p.id !== me).map((p) => p.name).join(' and ') || 'the other phone'; return `<div class="b-box b-stuck"><h2>Changes aren't reaching ${esc(o)}</h2><p>${esc(e.message)}</p><p class="b-soft">Everything is still saved on this phone.</p><div class="b-row">${btn('retry', 'Try again', '', 'main')}${btn('settings', 'Open settings')}</div></div>`; };
 const schoolBox = () => `<div class="b-box"><h2>School days and times</h2><p>Set the usual week, then any shorter days or days off while they ease in.</p>${btn('school', 'Set up school days', '', 'main')}</div>`;
@@ -576,7 +603,7 @@ async function send(title, text, done) {
 const A = {
   add() { if (tab === 'todo') form('task', {}); else if (tab === 'docs') form('doc', {}); else form('event', { date: sel, who: kids().map((k) => k.id) }); },
   new(b) { const mine = b.dataset.k === 'me'; form(b.dataset.t, mine ? { kind: 'adult', name: H.myName() } : {}, mine); }, edit(b) { const x = get(b.dataset.i); if (x) form(x.t, x); },
-  pick(b) { sel = b.dataset.d; draw(); }, today() { sel = today(); draw(); }, mode() { month = !month; draw(); }, done() { openDone = !openDone; draw(); },
+  pick(b) { sel = b.dataset.d; draw(); }, goto(b) { sel = b.dataset.d; draw(); scrollTo(0, 0); }, today() { sel = today(); draw(); }, mode() { month = !month; opening = month; draw(); opening = false; }, done() { openDone = !openDone; draw(); },
   step(b) { const k = +b.dataset.k; if (month) { let [y, m] = sel.split('-').map(Number); m += k; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } sel = `${y}-${String(m).padStart(2, '0')}-01`; } else sel = str(num(sel) + 7 * k); draw(); },
   seen: (b) => see(b.dataset.i === 'care' ? careNew() : [{ id: b.dataset.i }]), seenall: () => see(news().flatMap((x) => x[0].list || [x[0]])),
   care(b) { tab = 'care'; if (brk !== b.dataset.i) picked.clear(); brk = b.dataset.i; draw(); scrollTo(0, 0); }, back() { tab = 'dates'; picked.clear(); draw(); scrollTo(0, 0); },
@@ -604,7 +631,8 @@ const A = {
     await send('Leave dates', text, 'Leave dates copied');
   },
   async tick(b) {
-    const t = get(b.dataset.i); const at = after(t.id); await save({ ...t, done: !t.done, doneBy: me, doneAt: at, updatedAt: at });
+    const t = get(b.dataset.i); const at = after(t.id); const row = b.closest('.b-task'); const show = !t.done && row && !calm(); if (show) { row.classList.add('going'); b.textContent = '✓'; }
+    await save({ ...t, done: !t.done, doneBy: me, doneAt: at, updatedAt: at }, show ? 520 : 0);
     if (!t.done) H.toast('Done', { label: 'Undo', fn: () => save({ ...get(t.id), done: false, updatedAt: after(t.id) }) });
   },
   async skip(b) { const e = get(b.dataset.i); await save(fresh({ ...e, skip: [...e.skip, b.dataset.d] })); H.toast(`Skipped ${short(b.dataset.d)}`, { label: 'Undo', fn: () => save(fresh({ ...get(e.id), skip: e.skip })) }); },
@@ -631,7 +659,7 @@ async function see(list) { list.forEach((x) => { delete was[x.id]; }); await sav
 export function setArea(a) {
   area = a === 'board' && H.allowed() ? 'board' : 'journal'; document.documentElement.dataset.area = area;
   document.querySelectorAll('[data-area]').forEach((b) => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', String(b.dataset.area === area)); });
-  scrollTo(0, 0); draw();
+  if (H.look) H.look(); scrollTo(0, 0); draw();
 }
 export async function sync(cfg) {
   let trouble = null;

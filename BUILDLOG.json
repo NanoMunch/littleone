@@ -1,5 +1,5 @@
 {
-  "version": "1.51.0",
+  "version": "1.52.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -304,6 +304,10 @@
     {
       "date": "2026-12-25",
       "notes": "1.51.0 Fixes from a full check of the Family board. New for you now says what changed, and tells you when something is cancelled or a job is done. Backups include your documents. If you both change the same date at once, both changes are kept. Removing a helper puts their days back to needing care. Overdue jobs stay on Today, sleepovers can finish earlier in the day than they started, and the board says so when changes aren't reaching the other phone. Every form opens at the top."
+    },
+    {
+      "date": "2026-12-25",
+      "notes": "1.52.0 The Family board takes the colour of whoever has your child. The day opens with a block in that person's colour, split in two on school days for drop-off and pick-up, and a ribbon along the calendar shows who has each day. It counts the sleeps until school starts, and coming up reads as a column of dates. The top of the board is dark, so the clock and battery on an iPhone can be seen."
     }
   ]
 }

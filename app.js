@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.51.0';
+export const APP_VERSION = '1.52.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2629,7 +2629,7 @@ function applyDisplay() {
   const dark = d.skin === 'night' || d.dark === 'on' || (d.dark === 'auto' && !!(darkMQ && darkMQ.matches));
   r.dataset.skin = d.skin; r.dataset.mode = dark ? 'dark' : 'light';
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', ({ day: dark ? '#10273d' : '#1b4d78', warm: dark ? '#120d0a' : '#3d2b1f', calm: dark ? '#121a18' : '#f3f6f4', sunny: dark ? '#2a2140' : '#ffcf5c', night: '#14161c', slick: dark ? '#1b1d3a' : '#e9ecff' })[d.skin]);
+  if (m) m.setAttribute('content', r.dataset.area === 'board' ? (dark ? '#0b1117' : '#17212b') : ({ day: dark ? '#10273d' : '#1b4d78', warm: dark ? '#120d0a' : '#3d2b1f', calm: dark ? '#121a18' : '#f3f6f4', sunny: dark ? '#2a2140' : '#ffcf5c', night: '#14161c', slick: dark ? '#1b1d3a' : '#e9ecff' })[d.skin]);
 }
 if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', () => applyDisplay());
 // Daylight arrived in 1.46 and every phone moves to it once. After that the look is whatever was last chosen in Settings.
@@ -6239,7 +6239,7 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
-  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, openAppt: (id) => openApptSheet(id) });
+  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, openAppt: (id) => openApptSheet(id), look: applyDisplay });
   const setupWasDone = !!(await kvGet('setupDone')); settleSkin();
   if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');

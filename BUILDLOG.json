@@ -1,5 +1,5 @@
 {
-  "version": "1.50.0",
+  "version": "1.51.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -300,6 +300,10 @@
     {
       "date": "2026-12-25",
       "notes": "1.50.0 Easier to read and tap everywhere. Bars and messages no longer cover what you are doing: Save sits on a solid base, pop-up messages move to the top when a form is open, and Send feedback is clear of the bottom bar. Text and icons that were too faint are stronger in every look, light and dark. Buttons no longer touch each other, small Edit links are easier to tap, lists show an arrow, and the medicine form has labels that stay once you fill it in."
+    },
+    {
+      "date": "2026-12-25",
+      "notes": "1.51.0 Fixes from a full check of the Family board. New for you now says what changed, and tells you when something is cancelled or a job is done. Backups include your documents. If you both change the same date at once, both changes are kept. Removing a helper puts their days back to needing care. Overdue jobs stay on Today, sleepovers can finish earlier in the day than they started, and the board says so when changes aren't reaching the other phone. Every form opens at the top."
     }
   ]
 }

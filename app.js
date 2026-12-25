@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.50.0';
+export const APP_VERSION = '1.51.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -2731,7 +2731,7 @@ function openSheet(title, html, { full = false, onMount } = {}) {
   const body = $('#sheet-body'); body.innerHTML = html; body.scrollTop = 0;
   if (title === 'Settings') addSettingsJump(body);
   body.onclick = null; body.oninput = null; body.onchange = null; body.onsubmit = null;
-  $('#sheet-wrap').classList.add('open');
+  $('#sheet-wrap').classList.add('open'); body.scrollTop = 0; // only works once the sheet is showing; without it a form opened as far down as the last one was left
   document.body.style.overflow = 'hidden';
   if (onMount) onMount(body);
 }
@@ -5273,10 +5273,11 @@ function openBackup() {
           if (p1 !== p2) return showMsg(msg, 'warn', "The two passwords don't match.");
           setBusy(btn, true, 'Locking…');
           try {
-            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me, board: Board.boardData() });
+            const docs = await Board.packFiles();
+            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me, board: Board.boardData(), boardFiles: docs.files });
             file = new Blob([JSON.stringify(data)], { type: 'application/json' });
             $('#bk-msg', b).hidden = true;
-            $('#bk-ready', b).innerHTML = `<div class="notice ok mt14"><b>Backup ready</b> (${live().length} entries). Save it somewhere safe, such as Files on your phone.</div><button type="button" class="btn dark block" data-act="bk-share">Share or save backup</button>`;
+            $('#bk-ready', b).innerHTML = `<div class="notice ok mt14"><b>Backup ready</b> (${live().length} entries${docs.files.length ? ` and ${docs.files.length} ${docs.files.length === 1 ? 'document' : 'documents'}` : ''}). Save it somewhere safe, such as Files on your phone.</div>${docs.missed ? `<div class="notice warn mt10">${docs.missed} ${docs.missed === 1 ? "document isn't" : "documents aren't"} in this backup, because ${docs.missed === 1 ? "it isn't" : "they aren't"} on this phone or ${docs.missed === 1 ? "it's" : "they're"} too big. ${docs.missed === 1 ? 'It stays' : 'They stay'} in your private storage.</div>` : ''}<button type="button" class="btn dark block" data-act="bk-share">Share or save backup</button>`;
           } catch (e) { showMsg(msg, 'err', esc(e.message || String(e))); } finally { setBusy(btn, false); }
         } else if (btn.dataset.act === 'bk-share' && file) {
           const ok = await shareFile(file, `little-one-backup-${today()}.json`, 'application/json');
@@ -5308,6 +5309,7 @@ function openRestore() {
           n += await mergeCare(data.care);
           n += await mergeMe(data.me);
           n += await Board.mergeBoard(data.board);
+          n += await Board.unpackFiles(data.boardFiles);
           scheduleSync(); closeSheet(); renderDependent();
           toast(n ? `Restored ${n} change${n > 1 ? 's' : ''}` : 'Everything in the backup was already here');
         } catch (e) { showMsg(msg, 'err', esc(e.message || String(e))); } finally { setBusy(btn, false); }

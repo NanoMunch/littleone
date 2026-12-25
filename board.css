@@ -169,3 +169,17 @@ html[data-area="board"] #app .lo-switch { margin-bottom: 10px; }
 /* 1.50: a gap between any two buttons, and between a line of text and the button under it */
 .b-box > p + .b-btn, .b-box:has(> .b-btn[data-b="care"]) > p + .b-btn { margin-top: 12px; } .b-item .b-row { column-gap: 12px; }
 .b-q .hint + :is(.field, .label, .select), .sheet-body > .b-ck + .field { margin-top: 12px; }
+
+/* ==== 1.51.0: fixes from the run-through */
+/* An iPhone always draws the clock and battery in white over the app, so that strip has to be dark. */
+html[data-area="board"][data-mode="light"] #app .topbar::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--safe-t); background: #17212b; }
+:root[data-area="board"][data-skin] .sheet { border-radius: 8px 8px 0 0; } :root[data-area="board"][data-skin] .sheet.full { border-radius: 0; }
+html[data-area="board"] .toast .toast-acts:not(:has(button:not([hidden]))) { display: none; }
+.b-fs legend, #sheet-body .b-ck input { margin-left: 0; padding: 0; } .b-two:has(> [hidden]) { grid-template-columns: minmax(0, 1fr); }
+#board p:not(:has(br)) { text-wrap: pretty; } #board :is(h2, h3) { text-wrap: balance; }
+.b-chg { font-weight: 600; font-size: .94rem; font-family: var(--num); } #b-body p.b-chg { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--inset); }
+.b-stuck { border-color: var(--alert); } .b-stuck h2 { color: var(--alert); }
+.b-item p > a, .b-line a, .b-ask a { display: inline-block; padding: 7px 0; margin: -7px 0; }
+/* long names wrap inside the page instead of pushing it sideways */
+.b-lv { flex-wrap: wrap; } .b-lv > :is(div, p) { flex: 1 1 150px; min-width: 0; } .b-lv .b-btn { flex: 0 1 auto; max-width: 100%; overflow-wrap: anywhere; } .b-chip { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 374px) { .b-mth { font-size: 1.05rem; letter-spacing: -.035em; } .b-mth svg { width: 15px; height: 15px; } .b-one { gap: 5px; } .b-one .b-btn { width: 38px; } }

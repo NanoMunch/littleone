@@ -1,5 +1,5 @@
 {
-  "version": "1.49.1",
+  "version": "1.50.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -296,6 +296,10 @@
     {
       "date": "2026-12-24",
       "notes": "1.49.1 Times and dates that can be left blank now have an × to clear them (medicine times, routine steps, appointments, attendance, board dates). The Save button at the bottom of some forms was drawn in the background colour, so it looked like an empty block over the form; it shows properly again."
+    },
+    {
+      "date": "2026-12-25",
+      "notes": "1.50.0 Easier to read and tap everywhere. Bars and messages no longer cover what you are doing: Save sits on a solid base, pop-up messages move to the top when a form is open, and Send feedback is clear of the bottom bar. Text and icons that were too faint are stronger in every look, light and dark. Buttons no longer touch each other, small Edit links are easier to tap, lists show an arrow, and the medicine form has labels that stay once you fill it in."
     }
   ]
 }

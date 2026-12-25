@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.49.1';
+export const APP_VERSION = '1.50.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -691,7 +691,7 @@ function dayExtras(date) {
 function breakdownHTML(date) {
   const rows = dayBreakdown(allEntries(), date, [...dayExtras(date), ...attendDay(schoolCfg(), date, attEntry).map((r) => ({ time: r.absent ? '' : r.start, to: r.absent ? '' : r.end, kind: 'with', text: attendText(r) }))]);
   if (!rows.length) return '<p class="hint">Nothing logged for this day yet.</p>';
-  return `<ul class="bd-list">${rows.map((r) => `<li class="bd-${r.kind} tg-${{ eat: 'food', act: 'food', scr: 'sleep', rt: 'sleep', med: 'health', with: 'people' }[r.kind] || (r.cat ? groupOf(`cat:${r.cat}`) : 'people')}"><span class="tg-dot" aria-hidden="true"></span><span class="bd-time">${r.time ? esc(fmtTime(r.time)) : ''}${r.to ? `<small>to ${esc(fmtTime(r.to))}</small>` : ''}</span><span class="bd-text">${esc(r.text)}</span></li>`).join('')}</ul>`;
+  return `<ul class="bd-list">${rows.map((r) => `<li class="bd-${r.kind} tg-${{ eat: 'food', act: 'food', scr: 'sleep', rt: 'sleep', med: 'health', temp: 'health', sick: 'health', with: 'people' }[r.kind] || (r.cat ? groupOf(`cat:${r.cat}`) : 'people')}"><span class="tg-dot" aria-hidden="true"></span><span class="bd-time">${r.time ? esc(fmtTime(r.time)) : ''}${r.to ? `<small>to ${esc(fmtTime(r.to))}</small>` : ''}</span><span class="bd-text">${esc(r.text)}</span></li>`).join('')}</ul>`;
 }
 export function renderBreakdownCard() {
   const box = $('#breakdown-card'); if (!box) return;
@@ -770,7 +770,8 @@ function openSchoolSettings() {
       <h4 class="feel-sub">Places</h4>${sc.places.map((p) => `<button type="button" class="set-row" data-pled="${p.id}"><span><b>${esc(p.name)}</b><small>${esc([PLACE_TYPES[p.type], p.days.map((d) => DAYN[d]).join(' '), p.start && p.end ? `${fmtTime(p.start)}–${fmtTime(p.end)}` : '', p.pack && p.breaks.length ? `${p.breaks.length} lunch box break${p.breaks.length === 1 ? '' : 's'}` : 'no lunch box'].filter(Boolean).join(' · '))}</small></span><span aria-hidden="true">›</span></button>`).join('') || '<p class="hint">Add the school, daycare or kinder they go to.</p>'}
       ${sc.places.length < 6 ? '<button type="button" class="btn dark block mt10" data-act="pl-add">Add a place</button>' : ''}
       <h4 class="feel-sub">Days off and holidays</h4>${sc.off.filter((o) => o.to >= today()).map((o) => `<div class="kv"><span>${esc(o.label || 'Day off')} <small>${esc(fmtDayLong(o.from))}${o.to !== o.from ? ` to ${esc(fmtDayLong(o.to))}` : ''}${o.place ? ` · ${esc((sc.places.find((p) => p.id === o.place) || {}).name || '')}` : ' · all places'}</small></span><button type="button" class="chip" data-offdel="${esc(o.from)}|${esc(o.place)}">Remove</button></div>`).join('') || '<p class="hint">None coming up.</p>'}
-      <div class="row2 three mt10"><input class="input" type="date" id="off-from" aria-label="From"><input class="input" type="date" id="off-to" aria-label="To (optional)"><input class="input" id="off-l" maxlength="30" placeholder="e.g. Term break" aria-label="Label"></div>
+      <div class="row2 mt10"><div><label class="label" for="off-from">First day</label><input class="input" type="date" id="off-from"></div><div><label class="label" for="off-to">Last day (optional)</label><input class="input" type="date" id="off-to"></div></div>
+      <label class="label mt10" for="off-l">What for (optional)</label><input class="input" id="off-l" maxlength="30" placeholder="e.g. Term break">
       <select class="select mt10" id="off-pl" aria-label="Which place"><option value="">All places</option>${sc.places.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
       <button type="button" class="chip mt10" data-act="off-add">Add days off</button>`;
   };
@@ -876,7 +877,7 @@ async function openPackSheet(date) {
   const draw = () => {
     $('#sheet-body').innerHTML = `${prev ? `<button type="button" class="chip" data-act="lb-copy">Copy ${esc(fmtDayLong(prev.date))}'s box</button>` : ''}
       ${sc.breaks.map((br) => `<div class="lb-break"><h4 class="feel-sub">${esc(br.name)}</h4>${lists[br.id].map((i, ix) => `<div class="kv"><span>${esc(i.name)}${i.where ? `<small>${esc(i.where)}</small>` : ''}</span><button type="button" class="chip" data-lbdel="${br.id}|${ix}">Remove</button></div>`).join('')}
-        <div class="row2 mt10"><input class="input" data-lbname="${br.id}" maxlength="50" placeholder="Add an item" autocomplete="off" list="lb-known"><input class="input" data-lbwhere="${br.id}" maxlength="80" placeholder="Where it is (optional)" autocomplete="off"></div>
+        <div class="row2 mt10"><input class="input" data-lbname="${br.id}" maxlength="50" placeholder="Add an item" autocomplete="off" list="lb-known"><input class="input" data-lbwhere="${br.id}" maxlength="80" placeholder="Where it is" aria-label="Where it is (optional)" autocomplete="off"></div>
         <button type="button" class="chip mt10" data-lbadd="${br.id}">Add</button>
         <input class="input mt10" data-lbnote="${br.id}" maxlength="120" placeholder="Note for whoever packs (optional)" value="${esc(notes[br.id])}"></div>`).join('')}
       <datalist id="lb-known">${known.map((k) => `<option value="${esc(k.name)}">`).join('')}</datalist>
@@ -903,7 +904,7 @@ async function openRateSheet(date) {
   const am = await photoImg(date, 'am'); const pm = await photoImg(date, 'pm');
   const draw = () => {
     $('#sheet-body').innerHTML = `<div class="lb-photos">${am || '<p class="hint">No packed photo</p>'}${pm || '<label class="lb-add">Came home photo<input type="file" accept="image/*" capture="environment" id="lb-pm"></label>'}</div>
-      ${sc.breaks.filter((br) => lists[br.id].length).map((br) => `<h4 class="feel-sub">${esc(br.name)}</h4>${lists[br.id].map((i, ix) => `<div class="lb-rate"><b>${esc(i.name)}</b><div class="chips">${Object.entries(EATEN).map(([k, l]) => `<button type="button" class="chip" data-lbe="${br.id}|${ix}|${k}" aria-pressed="${i.eaten === k}">${l}</button>`).join('')}</div><input class="input mt10" data-lbpart="${br.id}|${ix}" maxlength="80" placeholder="Part eaten or left, e.g. ate the bread, left the filling" value="${esc(i.part)}"></div>`).join('')}`).join('')}
+      ${sc.breaks.filter((br) => lists[br.id].length).map((br) => `<h4 class="feel-sub">${esc(br.name)}</h4>${lists[br.id].map((i, ix) => `<div class="lb-rate"><b>${esc(i.name)}</b><div class="chips">${Object.entries(EATEN).map(([k, l]) => `<button type="button" class="chip" data-lbe="${br.id}|${ix}|${k}" aria-pressed="${i.eaten === k}">${l}</button>`).join('')}</div><input class="input mt10" data-lbpart="${br.id}|${ix}" maxlength="80" placeholder="e.g. ate the bread, left the filling" value="${esc(i.part)}"></div>`).join('')}`).join('')}
       <p class="hint">Photos are deleted once you save.</p><button type="button" class="btn primary block" data-act="lb-rsave">Save</button>`;
   };
   openSheet(`How the lunch box went, ${fmtDayLong(date)}`, ''); draw();
@@ -965,7 +966,7 @@ function openAttendSheet(date, placeId) {
       ${mode === 'part' ? `<div class="field two mt10"><div><label class="label" for="at-a">Arrived or arriving</label><input class="input" id="at-a" type="time" value="${esc(cur.arrive || '')}"></div><div><label class="label" for="at-l">Picked up</label><input class="input" id="at-l" type="time" value="${esc(cur.leave || '')}"></div></div>
         <div class="field two"><div><label class="label" for="at-of">Out from</label><input class="input" id="at-of" type="time" value="${esc(cur.outFrom || '')}"></div><div><label class="label" for="at-ot">Back at</label><input class="input" id="at-ot" type="time" value="${esc(cur.outTo || '')}"></div></div><p class="hint">Fill in only what changed.</p>` : ''}
       <div class="field"><span class="label">Reason</span><div class="chips">${Object.entries(ABSENCE).map(([k, l]) => `<button type="button" class="chip" data-areason="${k}" aria-pressed="${reason === k}">${l}</button>`).join('')}</div></div>
-      <div class="field"><label class="label" for="at-n">Note (optional)</label><input class="input" id="at-n" maxlength="120" value="${esc(cur.note || '')}" placeholder="e.g. Dentist at 10, or went to the zoo with Nana"></div>
+      <div class="field"><label class="label" for="at-n">Note (optional)</label><input class="input" id="at-n" maxlength="120" value="${esc(cur.note || '')}" placeholder="e.g. Dentist at 10"></div>
       <div class="actions"><button type="button" class="btn primary" data-act="at-save">Save</button>${cur.status || cur.arrive || cur.leave || cur.outFrom ? '<button type="button" class="btn ghost" data-act="at-clear">Went as usual</button>' : ''}</div>
       ${place.email || place.phone ? `<div class="actions mt10">${place.email ? '<button type="button" class="btn ghost" data-act="at-email">Save and email the school</button>' : ''}${place.phone ? '<button type="button" class="btn ghost" data-act="at-sms">Save and text</button>' : ''}</div>` : '<p class="hint">Add a teacher or office email in Settings, School, care and lunch box, to send a message from here.</p>'}`;
   };
@@ -1152,7 +1153,7 @@ async function openUpdates() {
   const list = log && Array.isArray(log.changelog) ? log.changelog.slice().reverse() : [];
   const b = $('#sheet-body'); if (!b) return;
   if (!list.length) { b.innerHTML = '<p class="hint">The list of updates isn\'t available right now. It will show next time you are online.</p>'; return; }
-  const draw = (q) => { const ql = q.toLowerCase(); $('#upd-list', b).innerHTML = list.filter((x) => !ql || String(x.notes).toLowerCase().includes(ql)).map((x) => { const m = String(x.notes).match(/^(\d+\.\d+\.\d+)\s*(.*)$/s); return `<details class="upd"><summary><b>${esc(m ? m[1] : '')}</b> <small>${esc(x.date ? fmtDayLong(x.date) : '')}</small><span>${esc((m ? m[2] : x.notes).split('. ')[0].slice(0, 90))}</span></summary><p>${esc(m ? m[2] : x.notes)}</p></details>`; }).join('') || '<p class="hint">Nothing matches.</p>'; };
+  const draw = (q) => { const ql = q.toLowerCase(); $('#upd-list', b).innerHTML = list.filter((x) => !ql || String(x.notes).toLowerCase().includes(ql)).map((x) => { const m = String(x.notes).match(/^(\d+\.\d+\.\d+)\s*(.*)$/s); return `<details class="upd"><summary><b>${esc(m ? m[1] : '')}</b> <small>${esc(x.date ? fmtDayLong(x.date) : '')}</small><span>${esc((m ? m[2] : x.notes).split('. ')[0].replace(/^(.{86}\S*)\s.*$/s, '$1…'))}</span></summary><p>${esc(m ? m[2] : x.notes)}</p></details>`; }).join('') || '<p class="hint">Nothing matches.</p>'; };
   b.innerHTML = `<input class="input" id="upd-q" type="search" placeholder="Search updates, e.g. tiles" autocomplete="off"><div id="upd-list" class="mt10"></div>`;
   draw(''); $('#upd-q', b).oninput = (e) => draw(e.target.value);
 }
@@ -1275,7 +1276,7 @@ function openQuick(cat) {
   if (!QUICK_CATS.has(cat)) { openLogFor(cat); return; }
   const opts = quickOptions(cat); let when = 0;
   const title = cat === 'sleep' ? 'Sleep' : CAT[cat].label;
-  const draw = () => `${cat === 'sleep' ? '' : `<input class="input" id="q-what" maxlength="160" autocomplete="off" placeholder="${esc(CAT[cat].ph)} (optional)">`}
+  const draw = () => `${cat === 'sleep' ? '' : `<input class="input" id="q-what" maxlength="160" autocomplete="off" placeholder="${esc(CAT[cat].ph)}" aria-label="What happened (optional)">`}
     <div class="q-opts">${opts.map((o, i) => `<button type="button" class="q-opt${i === 0 ? ' first' : ''}" data-q="${i}"><span class="q-em" aria-hidden="true">${o.em}</span><span><b>${esc(o.label)}</b>${i === 0 ? '<small>Tap to save</small>' : ''}</span></button>`).join('')}</div>
     <div class="q-when" role="group" aria-label="When">${[[0, 'Now'], [10, '10 min ago'], [30, '30 min ago'], ['pick', 'Pick…']].map(([v, l]) => `<button type="button" class="chip" data-qw="${v}" aria-pressed="${when === v || (v === 'pick' && typeof when === 'string')}">${l}</button>`).join('')}</div>
     <input class="input" type="time" id="q-time"${typeof when === 'string' ? '' : ' hidden'} value="${typeof when === 'string' ? when : nowHHMM()}">
@@ -2683,6 +2684,8 @@ function addSettingsJump(body) {
   const grouped = new Set(SET_MENU.flatMap(([, ks]) => ks));
   menu.innerHTML = SET_MENU.map(([g, ks]) => { const rows = ks.map((k) => SET_PAGES.find((x) => x[0] === k)).filter((x) => x && pages[x[0]]); return rows.length ? `<h3 class="set-grp-h">${esc(g)}</h3><div class="set-grp">${rows.map(row).join('')}</div>` : ''; }).join('')
     + SET_PAGES.filter(([k]) => pages[k] && !grouped.has(k)).map(row).join('');
+  // The page's name is already at the top of the sheet, so it isn't repeated underneath.
+  SET_PAGES.forEach(([k, l]) => { if (pages[k]) pages[k].querySelectorAll('h3, h4, .label').forEach((h) => { if (h.textContent.trim() === l && !h.htmlFor) h.remove(); }); });
   body.innerHTML = ''; body.appendChild(menu); SET_PAGES.forEach(([k]) => { if (pages[k]) body.appendChild(pages[k]); });
   body.addEventListener('click', (ev) => {
     const dx = ev.target.closest('[data-demo]'); if (dx) { demoAction(dx.dataset.demo); return; }
@@ -2722,6 +2725,7 @@ function watchPicks(root) {
 }
 function openSheet(title, html, { full = false, onMount } = {}) {
   restoreSheetCard(); { const sb = $('#sheet-body'); if (sb) sb.oncount = null; }
+  if ($('#toast-action').hidden) $('#toast').classList.remove('show'); // an old message has nothing to say about a new form
   $('#sheet-title').textContent = title;
   const sheet = $('#sheet'); sheet.classList.toggle('full', full);
   const body = $('#sheet-body'); body.innerHTML = html; body.scrollTop = 0;
@@ -3082,7 +3086,7 @@ function contentsHTML(st, uid) {
   const rows = st.contents.map((c, i) => `
     <div class="content-row">
       <input class="input" id="${uid}-c${i}-name" data-c="${i}" data-cf="name" value="${esc(c.name)}" placeholder="e.g. Vitamin D" aria-label="Ingredient" autocomplete="off" maxlength="40">
-      <input class="input" id="${uid}-c${i}-amount" data-c="${i}" data-cf="amount" value="${esc(c.amount)}" placeholder="e.g. 10 µg" aria-label="Strength" autocomplete="off" maxlength="20">
+      <input class="input" id="${uid}-c${i}-amount" data-c="${i}" data-cf="amount" value="${esc(c.amount)}" placeholder="10 µg" aria-label="Strength" autocomplete="off" maxlength="20">
       <button type="button" class="icon-btn" data-cdel="${i}" aria-label="Remove ${esc(c.name || 'this ingredient')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>`).join('');
   return `<div class="contents">
@@ -5761,9 +5765,9 @@ function openMedSheet(id) {
     ${ironOn() || (cur && (cur.ironMg > 0 || IRON_RE.test(cur.name))) ? `<div class="field"><label class="label" for="mp-iron">Iron in each dose (mg, optional)</label><input class="input" id="mp-iron" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="${cur && cur.ironMg ? cur.ironMg : ''}" placeholder="e.g. 12"><p class="hint">Use the elemental iron on the label (for example 6 mg in each ml) times the ml in each dose. Your pharmacist can help. Used for the iron totals.</p></div>` : ''}
     <div class="field"><span class="label">Times each day</span><div class="row2 time-grid">${timeInputs}</div><p class="hint">Tap × to clear a time. Leave all blank for "as needed".</p></div>
     <div class="field"><span class="label">Days</span><div class="chips" data-mdays>${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="chip" data-mday="${d}" aria-pressed="${days.includes(d)}">${DAY_NAMES[d]}</button>`).join('')}</div><p class="hint">Leave all unselected for every day.</p></div>
-    <div class="field"><span class="label">For as-needed medicines (optional)</span><div class="row2"><input class="input" id="mp-gap" type="number" inputmode="decimal" min="0" max="48" step="0.5" value="${cur && cur.gapH ? cur.gapH : ''}" placeholder="Hours apart" aria-label="Minimum hours between doses"><input class="input" id="mp-max" type="number" inputmode="numeric" min="0" max="12" value="${cur && cur.max24 ? cur.max24 : ''}" placeholder="Most doses in 24 h" aria-label="Most doses in 24 hours"></div><p class="hint">Copy these from the label or your doctor. The app only counts the time; it doesn't suggest a dose. Leave blank to just show the time since the last dose.</p></div>
+    <div class="field"><span class="label">For as-needed medicines (optional)</span><div class="row2"><div><label class="label" for="mp-gap">Hours apart</label><input class="input" id="mp-gap" type="number" inputmode="decimal" min="0" max="48" step="0.5" value="${cur && cur.gapH ? cur.gapH : ''}" aria-label="Minimum hours between doses"></div><div><label class="label" for="mp-max">Most in 24 hours</label><input class="input" id="mp-max" type="number" inputmode="numeric" min="0" max="12" value="${cur && cur.max24 ? cur.max24 : ''}" aria-label="Most doses in 24 hours"></div></div><p class="hint">Copy these from the label or your doctor. The app only counts the time; it doesn't suggest a dose. Leave blank to just show the time since the last dose.</p></div>
     <div class="field"><label class="label" for="mp-wnote">Dose note from the doctor (optional)</label><input class="input" id="mp-wnote" maxlength="200" autocomplete="off" placeholder="e.g. 7.5 ml for 15 kg, checked by GP 1 Nov" value="${esc(cur ? cur.weightNote : '')}"></div>
-    <div class="field"><span class="label">Supply (optional)</span><div class="row2 three"><input class="input" id="mp-supply" type="number" inputmode="numeric" min="0" value="${cur && cur.supply != null ? cur.supply : ''}" placeholder="Doses left" aria-label="Doses left"><input class="input" id="mp-low" type="number" inputmode="numeric" min="0" value="${cur && cur.lowAt ? cur.lowAt : ''}" placeholder="Warn at" aria-label="Warn when this many are left"><input class="input" id="mp-rep" type="number" inputmode="numeric" min="0" value="${cur && cur.repeats != null ? cur.repeats : ''}" placeholder="Repeats" aria-label="Repeats left on the prescription"></div><p class="hint">Doses left goes down by one each time you mark it given.</p></div>
+    <div class="field"><span class="label">Supply (optional)</span><div class="row2 three"><div><label class="label" for="mp-supply">Doses left</label><input class="input" id="mp-supply" type="number" inputmode="numeric" min="0" value="${cur && cur.supply != null ? cur.supply : ''}" aria-label="Doses left"></div><div><label class="label" for="mp-low">Warn at</label><input class="input" id="mp-low" type="number" inputmode="numeric" min="0" value="${cur && cur.lowAt ? cur.lowAt : ''}" aria-label="Warn when this many are left"></div><div><label class="label" for="mp-rep">Repeats</label><input class="input" id="mp-rep" type="number" inputmode="numeric" min="0" value="${cur && cur.repeats != null ? cur.repeats : ''}" aria-label="Repeats left on the prescription"></div></div><p class="hint">Doses left goes down by one each time you mark it given.</p></div>
     <div class="field"><label class="label" for="mp-start">Started on</label><input class="input" type="date" id="mp-start" max="${today()}" value="${esc(cur ? cur.start : today())}"></div>
     <div class="field"><span class="label">Backup (optional)</span><p class="hint">Something to give instead if this one is too hard on the day or you've run out.</p><div id="mp-bklist"></div>
       ${saved.length ? `<div class="chips mt10">${saved.map((x, i) => `<button type="button" class="chip" data-bkadd="${i}">+ ${esc([x.med, x.dose].filter(Boolean).join(', '))}</button>`).join('')}</div>` : '<p class="hint">Log a supplement once and it can be picked here.</p>'}</div>

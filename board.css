@@ -144,7 +144,7 @@ html[data-area="board"] .toast { border-radius: 6px; box-shadow: none; }
 #b-body .b-cells button.dec { border: 1px dashed var(--hot); } .b-choose { border: 1px dashed var(--hot); }
 .b-cells b.might { padding: 2px 1px 2px 3px; border-left: 4px solid var(--pc); border-radius: 3px; background: var(--inset); color: var(--ink); font-size: .71rem; text-align: left; } .b-cells b.might.wait { text-overflow: clip; } .b-cells b.might.no { text-decoration: line-through; opacity: .6; }
 .b-cells button[aria-pressed="true"] { z-index: 1; outline: 2px solid var(--ink); outline-offset: 1px; }
-.b-bar { position: sticky; bottom: calc(78px + var(--safe-b)); z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 9px 9px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); } .b-bar > b { font-family: var(--num); font-weight: 600; }
+.b-bar { position: sticky; bottom: calc(78px + var(--safe-b)); z-index: 5; box-shadow: 0 0 0 8px var(--bg), 0 -14px 14px 4px var(--bg); display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 9px 9px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); } .b-bar > b { font-family: var(--num); font-weight: 600; }
 .b-bar .b-btn { background: none; border-color: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--bg); } .b-bar .b-btn.main { background: var(--bg); border-color: var(--bg); color: var(--ink); } @media (hover: hover) { .b-bar .b-btn:not(.main):hover { background: none; } }
 @media (max-width: 380px) { .b-cells b { font-size: .74rem; } .b-cells b.might { font-size: .68rem; } }
 /* larger text settings: the day squares can't get wider, so their small print grows less than the rest */
@@ -165,3 +165,7 @@ html[data-area="board"] #app .lo-switch { margin-bottom: 10px; }
 .b-box:has(> .b-btn[data-b="care"]) > .sr-only { padding: 0; border: 0; } .b-box:has(> .b-btn[data-b="care"]) > .b-key + p { margin-top: 12px; }
 @media (min-width: 700px) { .b-mth { font-size: 1.4rem; } }
 .b-item:not(.b-task):has(> div > .b-row:last-child > .b-btn:is(.txt, [data-b="edit"], [data-b="careday"], [data-b="oneday"]):first-child) { padding-bottom: 6px; }
+
+/* 1.50: a gap between any two buttons, and between a line of text and the button under it */
+.b-box > p + .b-btn, .b-box:has(> .b-btn[data-b="care"]) > p + .b-btn { margin-top: 12px; } .b-item .b-row { column-gap: 12px; }
+.b-q .hint + :is(.field, .label, .select), .sheet-body > .b-ck + .field { margin-top: 12px; }

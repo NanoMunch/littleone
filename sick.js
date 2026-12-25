@@ -49,9 +49,9 @@ export function sickChart(readings, doseMarks, now, { width = 330, height = 56 }
   let s = '';
   for (const d of doseMarks) if (d.ms >= t0 && d.gapH > 0) { const x = X(d.ms); const x2 = Math.min(X(d.ms + d.gapH * 3600000), W - pad); s += `<rect x="${f(x)}" y="2" width="${f(Math.max(1, x2 - x))}" height="${H - 16}" rx="3" class="sc-band" data-c="${d.c}"/>`; }
   s += `<line x1="${pad}" x2="${W - pad}" y1="${f(Y(38))}" y2="${f(Y(38))}" class="sc-ref"/><text x="${W - pad}" y="${f(Y(38) - 2)}" class="sc-lbl" text-anchor="end">38°</text>`;
-  for (let i = 0; i <= 4; i++) { const ms = t0 + (span * i) / 4; const dt = new Date(ms); const hr = dt.getHours(); const mi = dt.getMinutes(); const lab = `${hr % 12 || 12}${mi ? `:${String(mi).padStart(2, '0')}` : ''}${hr < 12 ? 'a' : 'p'}`; s += `<text x="${f(X(ms))}" y="${H - 2}" class="sc-lbl" text-anchor="middle">${lab}</text>`; }
+  for (let i = 0; i <= 4; i++) { const ms = t0 + (span * i) / 4; const dt = new Date(ms); const hr = dt.getHours(); const mi = dt.getMinutes(); const lab = `${hr % 12 || 12}${mi ? `:${String(mi).padStart(2, '0')}` : ''}${hr < 12 ? 'a' : 'p'}`; s += `<text x="${f(X(ms))}" y="${H - 2}" class="sc-lbl" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${lab}</text>`; }
   if (rs.length > 1) s += `<polyline points="${rs.map((r) => `${f(X(r.ms))},${f(Y(r.value))}`).join(' ')}" class="sc-line"/>`;
   rs.forEach((r) => { s += `<circle cx="${f(X(r.ms))}" cy="${f(Y(r.value))}" r="2.3" class="sc-dot"/>`; });
-  for (const d of doseMarks) if (d.ms >= t0) s += `<text x="${f(X(d.ms))}" y="${H - 11}" class="sc-dose" data-c="${d.c}" text-anchor="middle">${d.letter}</text>`;
+  for (const d of doseMarks) if (d.ms >= t0) s += `<text x="${f(X(d.ms))}" y="${H - 17}" class="sc-dose" data-c="${d.c}" text-anchor="middle">${d.letter}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="sick-chart" role="img" aria-label="Temperatures and doses over the last 24 hours">${s}</svg>`;
 }

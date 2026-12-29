@@ -1,5 +1,5 @@
 {
-  "version": "1.52.0",
+  "version": "1.52.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -308,6 +308,10 @@
     {
       "date": "2026-12-25",
       "notes": "1.52.0 The Family board takes the colour of whoever has your child. The day opens with a block in that person's colour, split in two on school days for drop-off and pick-up, and a ribbon along the calendar shows who has each day. It counts the sleeps until school starts, and coming up reads as a column of dates. The top of the board is dark, so the clock and battery on an iPhone can be seen."
+    },
+    {
+      "date": "2026-12-30",
+      "notes": "1.52.1 Life Botanics Kids Iron gummies added to the ready-made supplements, with 8 mg of iron in each gummy from the label. It counts toward the iron total for however many gummies were given."
     }
   ]
 }

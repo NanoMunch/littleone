@@ -46,6 +46,17 @@ export const PRODUCTS = {
       ['Beetroot powder', 'mg', 5, 0], ['Artichoke powder', 'mg', 5, 0], ['Carrot powder', 'mg', 5, 0], ['Spinach powder', 'mg', 5, 0],
     ],
   },
+  'lifebotanics-kidsiron-au': {
+    name: 'Life Botanics Kids Iron', em: '🍬',
+    unit: 'gummy', units: 'gummies', standard: 2, minUnits: 1,
+    // no mlPerUnit: the label lists the amount per gummy (pastille)
+    serveText: 'Label directions: 2 gummies a day for ages 2–12, chewed, or as a health professional advises. Not for children under 2',
+    source: "Life Botanics' label details for Kids Iron Gummies (each pastille: iron 8 mg, from ferric pyrophosphate 32 mg), checked 30 December 2026",
+    check: 'Formulas can change, so check it against your bottle. The label says it contains sugars, sulfites and gluten, and is not for treating iron deficiency.',
+    match: /life\s*botanics.*\biron\b/i,
+    // The iron itself is what counts, so the 32 mg of ferric pyrophosphate it comes from isn't listed as well.
+    nutrients: [['Iron', 'mg', 8, 1]],
+  },
 };
 
 export function productFor(name) {

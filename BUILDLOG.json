@@ -1,5 +1,5 @@
 {
-  "version": "1.52.1",
+  "version": "1.52.2",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -312,6 +312,10 @@
     {
       "date": "2026-12-30",
       "notes": "1.52.1 Life Botanics Kids Iron gummies added to the ready-made supplements, with 8 mg of iron in each gummy from the label. It counts toward the iron total for however many gummies were given."
+    },
+    {
+      "date": "2026-12-30",
+      "notes": "1.52.2 Full-screen pages can be closed again. In the Daylight look, the title and close button on Rate recent days, Settings, appointments and other full-screen pages sat under the phone's clock and battery, where taps don't reach."
     }
   ]
 }

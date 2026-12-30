@@ -355,9 +355,11 @@ html[data-mode="dark"] .btn.primary { color: #1d1611; }
   background: var(--bg); border-radius: 22px 22px 0 0; display: flex; flex-direction: column;
   animation: rise .25s cubic-bezier(.2, .8, .2, 1); max-width: 640px; margin: 0 auto;
 }
-.sheet.full { top: 0; max-height: none; border-radius: 0; }
+/* Full-screen sheets keep clear of the phone's clock and battery here, on the sheet itself, so a look that restyles the
+   header can't push the close button up where it can't be tapped */
+.sheet.full { top: 0; max-height: none; border-radius: 0; padding-top: var(--safe-t); }
 .sheet-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 18px; border-bottom: 1px solid var(--line); }
-.sheet.full .sheet-head { padding-top: calc(var(--safe-t) + 12px); }
+.sheet.full .sheet-head { padding-top: 12px; }
 .sheet-head h2 { flex: 1; margin: 0; font-family: var(--serif); font-weight: 400; font-size: 1.2rem; }
 /* The space under the form belongs to the sheet, not the scrolling part, so nothing shows below a Save button that's held in view */
 .sheet { padding-bottom: calc(14px + var(--safe-b)); }
@@ -1305,7 +1307,7 @@ button.sl-t { cursor: pointer; }
 
 /* sheets and settings */
 :root[data-skin="day"] .sheet { border-radius: 20px 20px 0 0; } :root[data-skin="day"] .sheet.full { border-radius: 0; }
-:root[data-skin="day"] .sheet-head { border-bottom: 0; padding-top: 18px; } :root[data-skin="day"] .scrim { background: rgba(9, 26, 41, .55); }
+:root[data-skin="day"] .sheet-head { border-bottom: 0; padding-top: 18px; } :root[data-skin="day"] .sheet.full .sheet-head { padding-top: 12px; } :root[data-skin="day"] .scrim { background: rgba(9, 26, 41, .55); }
 :root[data-skin="day"] .set-grp { border-color: transparent; box-shadow: none; border-radius: var(--r-lg); }
 :root[data-skin="day"] .toast { border-radius: 12px; } :root[data-skin="day"] .toast button { color: var(--sun); } :root[data-skin="day"][data-mode="dark"] .toast button { color: #17517f; }
 :root[data-skin="day"] .q-opt { background: var(--card); border-radius: 12px; } :root[data-skin="day"] .q-opt.first { background: var(--terracotta); color: #fff; }

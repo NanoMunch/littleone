@@ -5,13 +5,13 @@ import { getAllEntries, putEntries, kvGet, kvSet, kvDel, clearDemo } from './db.
 import * as Sync from './sync.js';
 import * as Board from './board.js';
 import { PRODUCTS, productFor, scaledNutrients, productDose, fmtAmount, standardUnits } from './products.js';
-import { AGE_GROUPS, dayCheck, fmtNum, doseCount, entryNutrients, LIMITS, isLiquidName } from './nutrients.js';
+import { AGE_GROUPS, dayCheck, fmtNum, doseCount, doseShare, scaleAmount, entryNutrients, LIMITS, isLiquidName } from './nutrients.js';
 import { WHAT, WHY, REPAIR, CUP, CUP_TAGS, SUPPORT, tipsFor, cupTips, momentSummary, childLink, cupLink } from './me.js';
 import { cleanHome, mergeHome, variantFor, stepStatus, routineWeek, occurrences, upcoming, followUps, reminders, apptIcs, carerView, tickId, REPEATS } from './home.js';
 import { DETAILS, DETAIL_NUMS, cleanDetail, cleanNum, hasDetail as hasMoment, detailText, detailTitle, momentCards, tallyStats, tallyNotes } from './moments.js';
 import { watchIcons } from './icons.js';
-import { GROUPS, NUTS, FOODS, cleanFoodCfg, allFoods, daySummary, dayTotals, EATEN, cleanSchool, isSchoolDay, nextSchoolDay, placesOn, breaksOn, PLACE_TYPES, ABSENCE, attendId, attendDay, lunchId, cleanLunchItems, itemStats, lunchIdeas, shoppingList, lunchLevel } from './food.js';
-import { REASONS, prnStatus, temps as tempReadings, unwellDays, reasonLabel, spells, sickChart, doseMs, atMs } from './sick.js';
+import { GROUPS, NUTS, FOODS, cleanFoodCfg, allFoods, daySummary, dayTotals, EATEN, cleanSchool, isSchoolDay, nextSchoolDay, placesOn, breaksOn, PLACE_TYPES, HOLS, holsOf, ABSENCE, attendId, attendDay, lunchId, cleanLunchItems, itemStats, lunchIdeas, shoppingList, lunchLevel } from './food.js';
+import { REASONS, SOON, prnStatus, temps as tempReadings, unwellDays, reasonLabel, spells, sickChart, doseMs, atMs } from './sick.js';
 import { ribbonParts, ribbonSVG } from './ribbon.js';
 import { WITH_KINDS, PORTIONS, EAT_LEVELS, cleanWith, eatLevel, meals as mealsOf, breakdown as dayBreakdown, withMins, withTotals, withNotes, autoEatLevel } from './daylog.js';
 import { EFFECTS, DAY_NAMES, retestInfo, reminderIcs, slotsFor, cleanPlans, mergePlans, activeOn, isPrn, doseId, todayRows, cleanItem, sameNutrient, adherence, changePoints, beforeAfter, missedLink, effectCounts } from './meds.js';
@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.53.0';
+export const APP_VERSION = '1.54.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -236,15 +236,16 @@ export const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.g
 export const today = () => ymd(new Date());
 export const parseYmd = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
 export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
-const thisYear = () => new Date().getFullYear();
+// The year only when it helps: not for last week's dates just because it's January. (Reports always show it.)
+const needsYear = (d) => d.getFullYear() !== new Date().getFullYear() && Math.abs(d - Date.now()) > 183 * 86400000;
 export function fmtDayLong(s) {
   const d = parseYmd(s); const o = { weekday: 'long', day: 'numeric', month: 'long' };
-  if (d.getFullYear() !== thisYear()) o.year = 'numeric';
+  if (needsYear(d)) o.year = 'numeric';
   return d.toLocaleDateString('en-AU', o);
 }
 export function fmtDayShort(s) {
   const d = parseYmd(s); const o = { weekday: 'short', day: 'numeric', month: 'short' };
-  if (d.getFullYear() !== thisYear()) o.year = 'numeric';
+  if (needsYear(d)) o.year = 'numeric';
   return d.toLocaleDateString('en-AU', o).replace(',', '');
 }
 export const fmtDateFull = (s) => parseYmd(s).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -482,7 +483,11 @@ function whoChoices() {
   peopleList(false).forEach(([, x]) => add(x.role, x.name));
   return out;
 }
-async function saveActivity(e) { S.entries.set(e.id, e); await putEntries([e]); scheduleSync(); }
+async function saveActivity(e) {
+  const prev = S.entries.get(e.id); S.entries.set(e.id, e);
+  try { await putEntries([e]); } catch (err) { if (prev) S.entries.set(e.id, prev); else S.entries.delete(e.id); toast(`Couldn't save on this phone: ${err.message || err}. Try again.`); throw err; }
+  scheduleSync();
+}
 function newActivity(f) {
   const now = Date.now();
   return { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'activity', title: '', notes: '', sev: 0, src: f.src || 'parent', srcName: f.srcName || S.myName || 'Me', kind: f.kind, mins: f.mins, date: f.date, time: f.time || '', end: f.end || '', tod: todOf(f.time) };
@@ -642,7 +647,7 @@ function countHTML(id, v, label, hint) {
 const countVal = (b, id) => { const o = $(`#${id}`, b); return o ? +o.dataset.v || 1 : 1; };
 function countClick(ev, b) {
   const s = ev.target.closest('[data-cstep]'); if (!s) return false;
-  const o = $('output', s.closest('[data-count]')); const v = Math.max(1, Math.min(12, Math.round(((+o.dataset.v || 1) + +s.dataset.cstep) * 2) / 2));
+  const o = $('output', s.closest('[data-count]')); const v = Math.max(0.5, Math.min(12, Math.round(((+o.dataset.v || 1) + +s.dataset.cstep) * 2) / 2));
   o.dataset.v = v; o.textContent = fmtNum(v); if (typeof b.oncount === 'function') b.oncount(); return true;
 }
 function openMealSheet(cur, kind) {
@@ -651,12 +656,12 @@ function openMealSheet(cur, kind) {
     <div class="field"><span class="label">Type</span><div class="chips">${[['meal', 'Meal'], ['snack', 'Snack']].map(([k, l]) => `<button type="button" class="chip" data-mkind="${k}" aria-pressed="${k === k0}">${l}</button>`).join('')}</div></div>
     ${foodCfg().mode !== 'off' ? `<div class="field"><span class="label">What was in it</span><div class="chips" id="ml-foods">${Object.entries(allFoods(foodCfg())).map(([k, f]) => `<button type="button" class="chip" data-mfood="${esc(k)}" aria-pressed="${!!(cur && (cur.foods || []).includes(k))}">${esc(f.name)}</button>`).join('')}</div><p class="hint">Rough picture only. Add your own foods in Settings, Food logging.</p></div>` : ''}
     <div class="field"><label class="label" for="ml-title">What (optional)</label><input class="input" id="ml-title" maxlength="60" autocomplete="off" value="${esc(cur ? cur.title : '')}" placeholder="e.g. Pasta"></div>
-    <div class="field"><label class="label" for="ml-time">Time</label><input class="input" id="ml-time" type="time" value="${esc(cur ? cur.time : nowHHMM())}"></div>
+    <div class="field"><label class="label" for="ml-time">Time</label><input class="input" id="ml-time" type="time" value="${esc(cur ? cur.time : nowHHMM())}"><p class="hint when-note" data-when hidden></p></div>
     ${foodCfg().mode !== 'off' ? countHTML('ml-n', cur && cur.serves > 0 ? cur.serves : 1, 'How many', 'For example 2 slices or 2 eggs. Each food above counts this many times.') : ''}
     <div class="field"><span class="label">How much was eaten</span><div class="chips">${Object.entries(PORTIONS).map(([k, l]) => `<button type="button" class="chip" data-mport="${k}" aria-pressed="${k === portion}">${l}</button>`).join('')}</div></div>
     <div class="field"><label class="label" for="ml-note">Note (optional)</label><input class="input" id="ml-note" maxlength="200" autocomplete="off" value="${esc(cur ? cur.notes : '')}"></div>
     <div class="actions"><button type="button" class="btn primary" data-act="ml-save">Save</button>${cur ? '<button type="button" class="btn ghost" data-act="ml-del">Delete</button>' : ''}</div>`);
-  let kind0 = k0; const b = $('#sheet-body');
+  let kind0 = k0; const b = $('#sheet-body'); if (!cur) whenNote(b, '#ml-time', true);
   b.onclick = async (ev) => {
     if (countClick(ev, b)) return;
     const mf = ev.target.closest('[data-mfood]'); if (mf) { mf.setAttribute('aria-pressed', String(mf.getAttribute('aria-pressed') !== 'true')); return; }
@@ -666,8 +671,8 @@ function openMealSheet(cur, kind) {
     if (!a) return;
     if (a.dataset.act === 'ml-del' && cur) { await deleteActivity(cur); closeSheet(); afterDayLog(); return; }
     if (a.dataset.act !== 'ml-save') return;
-    const now = Date.now(); const tm = $('#ml-time', b).value || nowHHMM();
-    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: today() }), cat: 'eat', updatedAt: now, kind: kind0, portion, unsure: cur && cur.unsure && portion === cur.portion ? true : undefined, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: countVal(b, 'ml-n') > 1 ? countVal(b, 'ml-n') : (cur && cur.serves > 0 && cur.serves < 1 ? cur.serves : 0), title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
+    const now = Date.now(); const at = cur ? { date: cur.date, time: $('#ml-time', b).value || nowHHMM() } : landsOn($('#ml-time', b).value, true); const tm = at.time;
+    const e = { ...(cur || { id: Sync.randomId(12), createdAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, date: at.date }), cat: 'eat', updatedAt: now, kind: kind0, portion, unsure: cur && cur.unsure && portion === cur.portion ? true : undefined, foods: $$('[data-mfood][aria-pressed="true"]', b).map((x) => x.dataset.mfood), serves: countVal(b, 'ml-n') !== 1 ? countVal(b, 'ml-n') : (cur && cur.serves > 0 && cur.serves < 1 ? cur.serves : 0), title: $('#ml-title', b).value.trim() || $$('[data-mfood][aria-pressed="true"]', b).map((x) => (allFoods(foodCfg())[x.dataset.mfood] || {}).name).filter(Boolean).join(', ').slice(0, 60), notes: $('#ml-note', b).value.trim(), time: tm, tod: todOf(tm) };
     await saveActivity(e); closeSheet(); afterDayLog();
   };
 }
@@ -714,12 +719,12 @@ async function saveFood(c) { S.profile = { ...S.profile, food: cleanFoodCfg({ ..
 async function saveSchool(c) { S.profile = { ...S.profile, school: cleanSchool({ ...c, updatedAt: Date.now() }), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
 const TIER = ['not logged today', 'some', 'good source'];
 function suppToday(nutrient) {
-  return allEntries().filter((e) => e && !e.deleted && e.cat === 'supplement' && e.date === today() && (e.contents || []).some((c) => String(c.name || '').toLowerCase() === nutrient)).map((e) => e.med);
+  return allEntries().filter((e) => e && !e.deleted && e.cat === 'supplement' && e.date === today() && (fullContents(e) || []).some((c) => String(c.name || '').toLowerCase() === nutrient)).map((e) => e.med);
 }
 function foodSummaryHTML(ms) {
   const cfg = foodCfg(); if (!ms.some((m) => (m.foods || []).length)) return '';
   if (cfg.mode === 'detailed') {
-    const supp = allEntries().filter((e) => e && !e.deleted && e.cat === 'supplement' && e.date === today()).flatMap((e) => e.contents || []);
+    const supp = allEntries().filter((e) => e && !e.deleted && e.cat === 'supplement' && e.date === today()).flatMap((e) => { const n = e.product ? 1 : doseCount(e.dose, e.med).n; return (fullContents(e) || []).map((c) => (n === 1 ? c : { ...c, amount: scaleAmount(c.amount, n) })); });
     const tot = dayTotals(ms, cfg, supp);
     const sm = daySummary(ms, cfg);
     return `<div class="food-sum"><p><b>Food groups:</b> ${Object.entries(GROUPS).filter(([k]) => k !== 'other').map(([k, l]) => `${esc(l)} ${sm.groups.has(k) ? '✓' : '–'}`).join(' · ')}</p>${tot.length ? `<p class="hint"><b>Totals today</b> (food + supplements): ${esc(tot.map((t) => `${t.name} ${+(t.food + t.supp).toFixed(1)} ${t.unit}${t.supp && t.food ? ` (${+t.food.toFixed(1)} from food)` : ''}`).join(', '))}</p>` : '<p class="hint">Add nutrient amounts to your foods in Settings, Food logging, to see totals.</p>'}</div>`;
@@ -794,6 +799,7 @@ function openPlaceSheet(id) {
       <div class="field"><span class="label">Type</span><div class="chips">${Object.entries(PLACE_TYPES).map(([k, l]) => `<button type="button" class="chip" data-pltype="${k}" aria-pressed="${p.type === k}">${l}</button>`).join('')}</div></div>
       <div class="field"><span class="label">Days</span><div class="chips">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" class="chip" data-plday="${d}" aria-pressed="${p.days.includes(d)}">${DAYN[d]}</button>`).join('')}</div></div>
       <div class="field two"><div><label class="label" for="pl-s">Usual start</label><input class="input" id="pl-s" type="time" value="${esc(p.start)}"></div><div><label class="label" for="pl-e">Usual finish</label><input class="input" id="pl-e" type="time" value="${esc(p.end)}"></div></div>
+      <div class="field"><span class="label">Holidays</span><div class="chips">${Object.entries(HOLS).map(([k, l]) => `<button type="button" class="chip" data-plhols="${k}" aria-pressed="${holsOf(p) === k}">${l}</button>`).join('')}</div><p class="hint">Uses Victorian dates. Days it's closed aren't counted as attended.</p></div>
       <label class="check"><input type="checkbox" id="pl-pack"${p.pack ? ' checked' : ''}> We pack a lunch box for here</label>
       ${p.pack ? `<div class="field"><span class="label">Breaks with food</span>${p.breaks.map((br, i) => `<div class="row2 mt10"><input class="input" data-brname="${i}" maxlength="30" value="${esc(br.name)}" aria-label="Break name"><button type="button" class="chip" data-brdel="${i}">Remove</button></div>`).join('')}${p.breaks.length < 4 ? '<button type="button" class="chip mt10" data-act="br-add">Add a break</button>' : ''}</div>` : ''}
       <div class="field"><span class="label">Contact for absences (optional)</span><input class="input" id="pl-c" maxlength="40" value="${esc(p.contact)}" placeholder="Teacher or office, e.g. Ms Lee"><input class="input mt10" id="pl-em" type="email" maxlength="80" value="${esc(p.email)}" placeholder="Email"><input class="input mt10" id="pl-ph" type="tel" maxlength="30" value="${esc(p.phone)}" placeholder="Mobile for texts (optional)"></div>
@@ -806,6 +812,7 @@ function openPlaceSheet(id) {
   b.onclick = async (ev) => {
     const x = ev.target.closest('button'); if (!x) return; const ds = x.dataset; grab();
     if (ds.pltype) { p.type = ds.pltype; draw(); }
+    else if (ds.plhols) { p.hols = ds.plhols; draw(); }
     else if (ds.plday) { const d = +ds.plday; p.days = p.days.includes(d) ? p.days.filter((y) => y !== d) : [...p.days, d]; draw(); }
     else if (ds.brdel) { p.breaks.splice(+ds.brdel, 1); draw(); }
     else if (ds.act === 'br-add') { p.breaks.push({ id: '', name: p.breaks.length === 2 ? 'Afternoon tea' : 'Snack' }); draw(); }
@@ -882,7 +889,7 @@ async function openPackSheet(date) {
         <input class="input mt10" data-lbnote="${br.id}" maxlength="120" placeholder="Note for whoever packs (optional)" value="${esc(notes[br.id])}"></div>`).join('')}
       <datalist id="lb-known">${known.map((k) => `<option value="${esc(k.name)}">`).join('')}</datalist>
       ${known.length ? `<div class="chips mt10">${known.slice(0, 12).map((k, i) => `<button type="button" class="chip" data-lbq="${i}">+ ${esc(k.name)}</button>`).join('')}</div><p class="hint">Quick add goes to ${esc(sc.breaks[sc.breaks.length > 1 ? 1 : 0].name)}.</p>` : ''}
-      <div class="field mt10"><span class="label">Packed photo (optional, stays on this phone)</span>${am}<input type="file" accept="image/*" capture="environment" id="lb-am"></div>
+      <div class="field mt10"><span class="label">Packed photo (optional, stays on this phone)</span>${am}<input type="file" accept="image/*" capture="environment" id="lb-am" aria-label="Photo of the packed lunch box"></div>
       <button type="button" class="btn primary block" data-act="lb-save">Save</button>`;
   };
   openSheet(`Lunch box, ${fmtDayLong(date)}`, ''); draw();
@@ -1013,22 +1020,26 @@ function sickMarker(date) { const e = S.entries.get(`sick${date.replace(/-/g, ''
 function sickNow() {
   const now = Date.now(); const doses = medDoses();
   const meds = prnPlans().map(([id, p], i) => ({ id, p, c: DOSE_COLS[i % 4], st: prnStatus(p, doses.filter((d) => d.planId === id), now) })).filter((x) => x.st);
-  const rs = tempReadings(allE()).filter((r) => now - r.ms < 86400000 && r.ms <= now);
+  const rs = tempReadings(allE()).filter((r) => now - r.ms < 86400000 && r.ms <= now + SOON);
   return { meds, rs, marker: sickMarker(today()), active: meds.length > 0 || rs.length > 0 || !!sickMarker(today()) };
 }
+// A clock time, with the day when it isn't today: "2:10 am tomorrow".
+const whenMs = (ms) => { const d = ymd(new Date(ms)); return `${fmtTime(hmFromMs(ms))}${d === today() ? '' : d === addDays(today(), 1) ? ' tomorrow' : d === addDays(today(), -1) ? ' yesterday' : ` ${fmtDayShort(d)}`}`; };
+// How an as-needed medicine stands. Without a gap set by the parents the app can't say a dose is OK, so it only says when the last was.
+const prnNext = (st) => (!st.canNow ? `next from ${whenMs(st.next)}${st.reason === 'max' ? ' (24-hour limit)' : ''}` : st.known ? 'can be given now' : agoMs(st.last));
 const agoMs = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} min ago` : `${fmtDur(m)} ago`; };
 export function renderSickStrip() {
   const box = $('#sick-strip'); if (!box) return;
   if (isHelper()) { box.innerHTML = ''; return; }
   const k = sickNow(); if (!k.active) { box.innerHTML = ''; return; }
   const last = k.rs[k.rs.length - 1];
-  const lines = k.meds.map((x) => `<div class="ss-row"><b>${esc(x.p.name)}</b><span class="${x.st.canNow ? 'ss-ok' : 'ss-wait'}">last ${esc(fmtTime(hmFromMs(x.st.last)))} · ${x.st.canNow ? 'can be given now' : `next from ${esc(fmtTime(hmFromMs(x.st.next)))}`}${x.st.max24 ? ` · ${x.st.count} of ${x.st.max24}` : ''}</span></div>`).join('');
+  const lines = k.meds.map((x) => `<div class="ss-row"><b>${esc(x.p.name)}</b><span class="${!x.st.canNow ? 'ss-wait' : x.st.known ? 'ss-ok' : ''}">last ${esc(whenMs(x.st.last))} · ${esc(prnNext(x.st))}${x.st.max24 ? ` · ${x.st.count} of ${x.st.max24}` : ''}</span></div>`).join('');
   const reasons = k.marker ? `<div class="ss-row"><b>Unwell</b><span>${k.marker.reasons && k.marker.reasons.length ? esc(k.marker.reasons.map(reasonLabel).join(', ')) : '<button type="button" class="link-btn" data-sick="why">Add what\'s going on</button>'}</span></div>` : '';
   const marks = []; const doses = medDoses(); const cut = Date.now() - 86400000;
   k.meds.forEach((x) => doses.filter((d) => d.planId === x.id && d.status !== 'missed').forEach((d) => { const ms = doseMs(d); if (ms >= cut) marks.push({ ms, gapH: x.p.gapH, letter: x.p.name.slice(0, 1).toUpperCase(), c: x.c }); }));
   const key = `<span class="sc-key"><i class="k-temp"></i>Temperature</span>${k.meds.map((x) => `<span class="sc-key"><i data-c="${x.c}"></i>${esc(x.p.name)}</span>`).join('')}`;
   box.innerHTML = `<div class="card sick-strip">${lines}${reasons}<div class="ss-row"><b>Last temp</b><span>${last ? `${last.value}° at ${esc(fmtTime(last.time || hmFromMs(last.ms)))} (${agoMs(last.ms)})` : 'none logged'}${k.rs.length || marks.length ? '' : ' <button type="button" class="sc-plus sc-plus-in" data-sick="temp" aria-label="Add a temperature">+</button>'}</span></div></div>
-<div class="card sick-box${k.rs.length || marks.length ? '' : ' hidden-box'}" data-sick="open"><div class="sc-head"><span class="sc-keys">${key}</span><button type="button" class="sc-plus" data-sick="temp" aria-label="Add a temperature">+</button></div>${sickChart(k.rs, marks, Date.now())}</div>`;
+<div class="card sick-box${k.rs.length || marks.length ? '' : ' hidden-box'}" data-sick="open"><div class="sc-head"><span class="sc-keys">${key}</span><button type="button" class="sc-plus" data-sick="temp" aria-label="Add a temperature">+</button></div>${sickChart(k.rs, marks, Math.max(Date.now(), ...k.rs.map((r) => r.ms), ...marks.map((m) => m.ms)))}</div>`;
   box.onclick = (ev) => { const b = ev.target.closest('[data-sick]'); if (!b) return; ev.stopPropagation(); if (b.dataset.sick === 'temp') openTempSheet(); else if (b.dataset.sick === 'why') openUnwellSheet(); else openSickDay(today()); };
 }
 function reasonChips(sel, other) {
@@ -1050,51 +1061,70 @@ function afterSick() { renderSickStrip(); renderMedsCard(); renderBreakdownCard(
 function openTempSheet(edit, fromHist) {
   // edit: an existing temperature entry to change or delete
   openSheet(edit ? 'Edit temperature' : 'Temperature', `<div class="field two"><div><label class="label" for="tp-v">Temperature (°C)</label><input class="input" id="tp-v" type="number" inputmode="decimal" step="0.1" min="34" max="43" placeholder="e.g. 38.2"></div><div><label class="label" for="tp-t">Time</label><input class="input" id="tp-t" type="time" value="${nowHHMM()}"></div></div>
+    <p class="hint when-note" data-when hidden></p>${edit ? `<div class="field"><label class="label" for="tp-d">Date</label><input class="input" id="tp-d" type="date" max="${today()}" value="${esc(edit.date)}"></div>` : ''}
     <div class="field"><label class="label" for="tp-n">Note (optional)</label><input class="input" id="tp-n" maxlength="120" autocomplete="off" placeholder="e.g. ear thermometer, after a dose"></div>
     <button type="button" class="btn primary block" data-act="tp-save">Save</button>${edit ? '<button type="button" class="btn ghost block mt10" data-act="tp-del">Delete this temperature</button>' : ''}`, { onMount: (b) => {
-    if (edit) { $('#tp-v', b).value = edit.value; if ($('#tp-t', b)) $('#tp-t', b).value = edit.time; $('#tp-n', b).value = edit.notes || ''; }
-    else setTimeout(() => { const v = $('#tp-v', b); if (v) v.focus(); }, 80);
+    if (edit) { $('#tp-v', b).value = edit.value; $('#tp-t', b).value = edit.time; $('#tp-n', b).value = edit.notes || ''; }
+    else { whenNote(b, '#tp-t'); setTimeout(() => { const v = $('#tp-v', b); if (v) v.focus(); }, 80); }
     b.onclick = async (ev) => {
       const del = ev.target.closest('[data-act="tp-del"]');
       if (edit && del) { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await deleteActivity({ id: edit.id }); closeSheet(); afterSick(); toast(`Deleted ${edit.value}°`); if (!fromHist) openSickDay(edit.date); return; }
-      if (!ev.target.closest('[data-act="tp-save"]')) return; const v = parseFloat($('#tp-v', b).value); if (!(v >= 34 && v <= 43)) { toast('Enter a temperature between 34 and 43 °C'); return; } await saveTemp(v.toFixed(1), $('#tp-t', b).value || nowHHMM(), $('#tp-n', b).value.trim(), edit ? edit.date : today(), edit); closeSheet(); afterSick(); toast('Temperature saved'); if (edit && !fromHist) openSickDay(edit.date); };
+      if (!ev.target.closest('[data-act="tp-save"]')) return;
+      const v = parseFloat($('#tp-v', b).value); if (!(v >= 34 && v <= 43)) { toast('Enter a temperature between 34 and 43 °C'); return; }
+      const tv = $('#tp-t', b).value || nowHHMM(); const { date, time } = edit ? { date: $('#tp-d', b).value || edit.date, time: tv } : quickTime(tv);
+      if (atMs(date, time) > Date.now() + SOON) { toast("That time hasn't happened yet. Check the date and time."); return; }
+      await saveTemp(v.toFixed(1), time, $('#tp-n', b).value.trim(), date, edit); closeSheet(); afterSick(); toast(`Temperature saved${date === today() ? '' : ` for ${fmtDayShort(date)}`}`); if (edit && !fromHist) openSickDay(date); };
   } });
 }
-// Change the time of an as-needed dose, or delete it, from the sick day.
-function openDoseEdit(d, fromHist) {
-  const p = medPlans()[d.planId]; const name = p ? p.name : 'Dose'; const cur = d.takenAt || d.slot;
-  openSheet(`Edit ${name}`, `<div class="field two"><div><label class="label" for="de-t">Time given</label><input class="input" id="de-t" type="time" value="${esc(cur)}"></div><div><label class="label" for="de-a">Amount given</label><input class="input" id="de-a" maxlength="40" autocomplete="off" value="${esc(d.amount || (p && p.dose) || '')}" placeholder="e.g. 5 ml"></div></div>
-    <button type="button" class="btn primary block" data-act="de-save">Save</button><button type="button" class="btn ghost block mt10" data-act="de-del">Delete this dose</button>`, { onMount: (b) => {
+// Change when a dose was given or how much, or delete it. Works for as-needed doses and for ones on the daily plan.
+// back: what to open afterwards (the sick day by default, nothing from History).
+function openDoseEdit(d, fromHist, back) {
+  const p = medPlans()[d.planId]; const name = (d.status === 'backup' && d.backupName) || (p ? p.name : 'Dose'); const cur = d.takenAt || d.slot; const prn = !p || isPrn(p);
+  const bk = d.status === 'backup' && p ? p.backups[d.backupIdx] : null; const usual = (bk ? bk.dose : p && p.dose) || '';
+  const mg = p && !bk && isIronPlan(p, fullContents) ? planIron(p, fullContents) : null;
+  const after = () => { if (back) back(); else if (!fromHist && prn) openSickDay(d.date); };
+  openSheet(`Edit ${name}`, `${prn ? '' : `<p class="hint">${esc(fmtDayLong(d.date))}, the ${esc(fmtTime(d.slot))} dose.</p>`}<div class="field two"><div><label class="label" for="de-t">Time given</label><input class="input" id="de-t" type="time" value="${esc(cur)}"></div><div><label class="label" for="de-a">Amount given</label><input class="input" id="de-a" maxlength="40" autocomplete="off" value="${esc(d.amount || usual)}" placeholder="e.g. 5 ml"></div></div>
+    ${prn ? `<div class="field"><label class="label" for="de-d">Date</label><input class="input" id="de-d" type="date" max="${today()}" value="${esc(d.date)}"></div>` : ''}${mg ? '<p class="hint" data-fe aria-live="polite"></p>' : ''}
+    <button type="button" class="btn primary block" data-act="de-save">Save</button><button type="button" class="btn ghost block mt10" data-act="de-del">${prn ? 'Delete this dose' : 'Not given after all'}</button>`, { onMount: (b) => {
+    const fe = () => { const n = $('[data-fe]', b); if (n) n.textContent = `Counts as ${mgText(mg * doseShare($('#de-a', b).value, usual), false)} of iron${usual ? ` (the usual ${usual} is ${mgText(mg, false)})` : ''}.`; };
+    b.oninput = fe; fe();
     b.onclick = async (ev) => {
       const del = ev.target.closest('[data-act="de-del"]');
-      if (del) { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Tap again to delete'; return; } await saveActivity({ id: d.id, deleted: true, updatedAt: Date.now(), by: S.myName || '' }); await linkDoseLog(d.id, null); closeSheet(); afterSick(); toast(`Deleted ${name} at ${fmtTime(cur)}`); if (!fromHist) openSickDay(d.date); return; }
+      if (del) { if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = prn ? 'Tap again to delete' : 'Tap again to clear it'; return; } await removeDose(d.id); closeSheet(); afterSick(); toast(`${prn ? 'Deleted' : 'Cleared'} ${name} at ${fmtTime(cur)}`); after(); return; }
       if (!ev.target.closest('[data-act="de-save"]')) return;
-      const t = $('#de-t', b).value; if (!t) return; const amt = ($('#de-a', b).value || '').trim().slice(0, 40);
-      if (t === cur) { await saveActivity({ ...d, amount: amt || undefined, updatedAt: Date.now() }); closeSheet(); afterSick(); toast(`${name}: ${amt || 'saved'}`); if (!fromHist) openSickDay(d.date); return; }
-      // The time is part of a dose's id, so the dose moves to a new entry and the old one is removed.
-      const now = Date.now(); const nid = doseId(d.planId, d.date, t);
-      await saveActivity({ ...d, id: nid, slot: t, takenAt: t, time: t, tod: todOf(t), amount: amt || undefined, updatedAt: now, deleted: undefined });
-      await saveActivity({ id: d.id, deleted: true, updatedAt: now, by: S.myName || '' }); await linkDoseLog(d.id, null);
-      closeSheet(); afterSick(); toast(`${name}: ${fmtTime(t)}`); if (!fromHist) openSickDay(d.date);
+      const t = $('#de-t', b).value; if (!t) { toast('Add the time it was given'); return; } const date = prn ? $('#de-d', b).value || d.date : d.date; const amt = ($('#de-a', b).value || '').trim().slice(0, 40);
+      if (atMs(date, t) > Date.now() + SOON) { toast("That time hasn't happened yet. Check the date and time."); return; }
+      const now = Date.now(); let next = { ...d, takenAt: t, amount: amt || undefined, updatedAt: now };
+      if (prn && (t !== cur || date !== d.date)) {
+        // The date and time are part of an as-needed dose's id, so it moves to a new entry and the old one is removed.
+        const nid = doseId(d.planId, date, t); const there = S.entries.get(nid);
+        if (nid !== d.id && there && !there.deleted) { toast(`There's already a dose of ${name} at ${fmtTime(t)}`); return; }
+        next = { ...next, id: nid, date, slot: t, time: t, tod: todOf(t), deleted: undefined };
+        if (nid !== d.id) { await saveActivity(next); await saveActivity({ id: d.id, deleted: true, updatedAt: now, by: S.myName || '' }); await linkDoseLog(d.id, null); }
+      }
+      await saveActivity(next); await relinkDose(next);
+      closeSheet(); afterSick(); toast(`${name}: ${[t !== cur ? fmtTime(t) : '', date !== d.date ? fmtDayShort(date) : '', amt].filter(Boolean).join(' · ') || 'saved'}`); after();
     };
   } });
 }
 function openPrnSheet(id) {
   const p = medPlans()[id]; if (!p) return; const sel = new Set((sickMarker(today()) || {}).reasons || []);
   const st = prnStatus(p, medDoses().filter((d) => d.planId === id), Date.now());
-  openSheet(`Give ${p.name}`, `${st && !st.canNow ? `<p class="hint warn-line">By the times you set, the next dose is from ${esc(fmtTime(hmFromMs(st.next)))}${st.reason === 'max' ? ' (the 24-hour limit is reached)' : ''}. Check the label or with your doctor or pharmacist if unsure.</p>` : ''}
+  openSheet(`Give ${p.name}`, `${st && !st.canNow ? `<p class="hint warn-line">By the times you set, the next dose is from ${esc(whenMs(st.next))}${st.reason === 'max' ? ' (the 24-hour limit is reached)' : ''}. Check the label or with your doctor or pharmacist if unsure.</p>` : st ? `<p class="hint">Last given ${esc(whenMs(st.last))}, ${esc(agoMs(st.last))}.${st.known ? '' : ' No gap between doses is set for this one, so check the label.'}</p>` : ''}
     <div class="field two"><div><label class="label" for="pd-t">Time given</label><input class="input" id="pd-t" type="time" value="${nowHHMM()}"></div><div><label class="label" for="pd-a">Amount given</label><input class="input" id="pd-a" maxlength="40" autocomplete="off" value="${esc(p.dose || '')}" placeholder="e.g. 5 ml"></div></div>
+    <p class="hint when-note" data-when hidden></p>
     <div class="field"><span class="label">What's it for? (optional)</span>${reasonChips(sel)}</div>
     <div class="field"><label class="label" for="pd-temp">Temperature now (optional)</label><input class="input" id="pd-temp" type="number" inputmode="decimal" step="0.1" min="34" max="43" placeholder="e.g. 38.4"></div>
     <div class="actions"><button type="button" class="btn primary" data-act="pd-save">Save</button><button type="button" class="btn ghost" data-act="pd-just">Just the dose</button></div>`, { onMount: (b) => {
+    whenNote(b, '#pd-t');
     b.onclick = async (ev) => {
       const c = ev.target.closest('[data-rs]'); if (c) { const k = c.dataset.rs; if (sel.has(k)) sel.delete(k); else sel.add(k); c.setAttribute('aria-pressed', String(sel.has(k))); return; }
-      const a = ev.target.closest('[data-act]'); if (!a) return; const at = $('#pd-t', b).value || nowHHMM();
-      const reasons = a.dataset.act === 'pd-save' ? pickReasons(b, sel) : [];
-      await setDose(id, today(), at, 'taken', { at, reasons, amount: ($('#pd-a', b).value || '').trim() });
-      if (reasons.length) await markSick(today(), reasons, false);
-      const tv = parseFloat($('#pd-temp', b).value); if (a.dataset.act === 'pd-save' && tv >= 34 && tv <= 43) await saveTemp(tv.toFixed(1), at, `with ${p.name}`);
-      closeSheet(); afterSick(); toast(`${p.name} logged at ${fmtTime(at)}`);
+      const a = ev.target.closest('[data-act]'); if (!a) return; const { date, time: at } = quickTime($('#pd-t', b).value || nowHHMM());
+      const reasons = a.dataset.act === 'pd-save' ? pickReasons(b, sel) : []; const amount = ($('#pd-a', b).value || '').trim(); const tv = parseFloat($('#pd-temp', b).value);
+      await setDose(id, date, at, 'taken', { at, reasons, amount, keep: true });
+      if (reasons.length) await markSick(date, reasons, false);
+      if (a.dataset.act === 'pd-save' && tv >= 34 && tv <= 43) await saveTemp(tv.toFixed(1), at, `with ${p.name}`, date);
+      closeSheet(); afterSick(); toast(`${p.name} logged at ${fmtTime(at)}${date === today() ? '' : ' yesterday'}`, { label: 'Undo', fn: async () => { await removeDose(doseId(id, date, at)); afterSick(); toast('Dose removed'); } });
     };
   } });
 }
@@ -1121,7 +1151,7 @@ function sickDayHTML(date) {
   const rs = tempReadings(allE()).filter((r) => r.date === date);
   const plans = medPlans(); const ds = medDoses().filter((d) => d.date === date && d.status !== 'missed' && plans[d.planId] && isPrn(plans[d.planId])).sort((a, b) => doseMs(a) - doseMs(b));
   const rows = [...rs.map((r) => { const e = S.entries.get(r.id); return { ms: r.ms, t: `${r.value}°${e && e.notes ? ` · ${e.notes}` : ''}`, id: e && e.cat === 'temp' ? r.id : '' }; }), ...ds.map((d) => ({ ms: doseMs(d), t: `${plans[d.planId].name} given${d.amount ? ` · ${d.amount}` : ''}`, did: d.id }))].sort((a, b) => a.ms - b.ms);
-  const end = date === today() ? Date.now() : atMs(date, '23:59');
+  const end = date === today() ? Math.max(Date.now(), ...rs.map((r) => r.ms), ...ds.map(doseMs)) : atMs(date, '23:59');
   const ids = Array.from(new Set(ds.map((d) => d.planId)));
   const marks = ds.map((d) => ({ ms: doseMs(d), gapH: plans[d.planId].gapH, letter: plans[d.planId].name.slice(0, 1).toUpperCase(), c: DOSE_COLS[ids.indexOf(d.planId) % 4] }));
   return `${reasons.length ? `<p><b>Unwell:</b> ${esc(reasons.map(reasonLabel).join(', '))}</p>` : ''}
@@ -1276,8 +1306,17 @@ function quickOptions(cat) {
 }
 function quickTime(off) {
   // Returns { date, time } for "now", "n minutes ago" or a picked clock time (a time later than now means yesterday).
-  if (typeof off === 'string') { const t = off; const n = new Date(); const later = hmMin(t) > n.getHours() * 60 + n.getMinutes(); return { date: later ? addDays(today(), -1) : today(), time: t }; }
+  if (typeof off === 'string') { const t = off; const n = new Date(); const later = hmMin(t) > n.getHours() * 60 + n.getMinutes() + 15; return { date: later ? addDays(today(), -1) : today(), time: t }; }
   const d = new Date(Date.now() - off * 60000); return { date: ymd(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
+}
+// A line under a time box that says when the entry will land on yesterday. nightOnly: just for the hours after midnight, for
+// meals, which people sometimes log a little ahead.
+const lateNight = (t) => new Date().getHours() < 5 && quickTime(t).date !== today();
+const landsOn = (t, nightOnly) => (!t || (nightOnly && !lateNight(t)) ? { date: today(), time: t || nowHHMM() } : quickTime(t));
+function whenNote(b, sel, nightOnly) {
+  const i = $(sel, b); const n = $('[data-when]', b); if (!i || !n) return;
+  const draw = () => { const { date } = landsOn(i.value, nightOnly); n.hidden = date === today(); n.textContent = n.hidden ? '' : `That's later than now, so it saves as yesterday, ${fmtDayShort(date)}.`; };
+  i.addEventListener('input', draw); i.addEventListener('change', draw); draw();
 }
 function openQuick(cat) {
   if (!QUICK_CATS.has(cat)) { openLogFor(cat); return; }
@@ -1433,7 +1472,7 @@ function renderPrompts() {
       return;
     }
     if (k === 'feel') { await setDayFeel(today(), +x); renderDependent(); toast('Saved how today went'); return; }
-    if (k === 'dose') { await setDose(x, today(), y, z); renderMedsCard(); renderToday(); return; }
+    if (k === 'dose') { await setDose(x, today(), y, z, { keep: true }); renderMedsCard(); renderToday(); return; }
     if (k === 'lunch') { openRateSheet(today()); return; }
     if (k === 'lunch-x') { dismiss('pm-lunch'); renderToday(); return; }
     if (k === 'pm-x') { dismiss('pm'); renderToday(); }
@@ -1563,7 +1602,7 @@ export function renderSimple() {
     if (k === 'tile') openTile(x);
     else if (k === 'edit') openEntry(x);
     else if (k === 'wake' || k === 'bed') openSimpleTime(k);
-    else if (k === 'dose') { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); } }); }
+    else if (k === 'dose') { await setDose(x, today(), y, 'taken', { keep: true }); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await removeDose(doseId(x, today(), y)); renderMedsCard(); renderToday(); } }); }
     else if (k === 'lunchbox') openRateSheet(today());
     else if (k === 'meal') openSimpleMeal(x);
     else if (k === 'with') openWithSheet(null);
@@ -1696,7 +1735,7 @@ function ironWeekHTML() {
 }
 function openIronSheet() {
   const d = ironDays(today(), today())[0]; const ws = ironSummary(ironDays(addDays(today(), -6), today()));
-  const row = (i) => `<${i.kind === 'food' ? `button type="button" data-irf="${esc(i.id)}"` : 'div'} class="ir-src"><span class="ir-dot ${i.kind}"></span><span class="ir-n"><b>${i.serves > 1 ? `${fmtNum(i.serves)} × ` : ''}${esc(i.src)}</b><small>${esc([i.time ? fmtTime(i.time) : '', i.kind === 'food' ? (i.unsure ? 'not sure how much' : `ate ${(PORTIONS[i.portion] || '').toLowerCase()}`) : (i.late ? 'given late' : 'given')].filter(Boolean).join(' · '))}</small></span><span class="ir-mg">${esc(mgText(i.mg, i.kind === 'food'))}</span></${i.kind === 'food' ? 'button' : 'div'}>`;
+  const row = (i) => `<${i.kind === 'food' ? `button type="button" data-irf="${esc(i.id)}"` : 'div'} class="ir-src"><span class="ir-dot ${i.kind}"></span><span class="ir-n"><b>${i.serves !== 1 && i.serves > 0 ? `${fmtNum(i.serves)} × ` : ''}${esc(i.src)}</b><small>${esc([i.time ? fmtTime(i.time) : '', i.kind === 'food' ? (i.unsure ? 'not sure how much' : `ate ${(PORTIONS[i.portion] || '').toLowerCase()}`) : (i.late ? 'given late' : 'given')].filter(Boolean).join(' · '))}</small></span><span class="ir-mg">${esc(mgText(i.mg, i.kind === 'food'))}</span></${i.kind === 'food' ? 'button' : 'div'}>`;
   openSheet('Iron', `
     <div class="ir-sum"><span class="ir-big">${fmtNum(Math.round(d.total * 10) / 10)}<small> mg today</small></span><small>Reference: ${esc(ironRefText())}</small></div>
     ${d.items.length ? `<div class="card ir-list">${d.items.map(row).join('')}</div>` : '<p class="hint">Nothing with iron logged yet today.</p>'}
@@ -1706,12 +1745,14 @@ function openIronSheet() {
     <h4 class="eat-sub">Last 7 days</h4>${ironWeekHTML()}
     <p class="ir-leg"><span class="ir-dot med"></span>Medicine and supplements <span class="ir-dot food"></span>Food (about) <span class="ir-dash"></span>Reference</p>
     <p class="hint">Average ${esc(mgText(ws.avg, ws.foodAvg > 0))} a day${ws.due ? `, iron doses given ${ws.given} of ${ws.due}` : ''}${ws.doses && ws.withC ? `, ${ws.withC} with vitamin C` : ''}.</p>
+    ${ws.missedDays.filter((d) => d < today()).length ? `<p class="hint">An iron dose wasn't ticked as given on: ${ws.missedDays.filter((d) => d < today()).map((d) => `<button type="button" class="linkish" data-irday="${d}">${esc(fmtDayShort(d))}</button>`).join(', ')}. Tap a day to fill it in.</p>` : ''}
     <p class="hint">Food amounts are rough guides for a small child's serve. A dose prescribed for low iron is usually well above the reference line, on purpose. Change iron settings in Settings, What I track.</p>`, {
     onMount: (b) => {
       $$('.ir-col', b).forEach((c) => { c.querySelector('.ir-stack').style.setProperty('height', `${c.dataset.h}%`); c.querySelector('.ir-med').style.setProperty('height', `${c.dataset.m}%`); });
       const wr = $('.ir-wref', b); if (wr) wr.style.setProperty('bottom', `calc(${wr.dataset.h}% * 0.85 + 18px)`);
       b.onclick = (ev) => {
         const f = ev.target.closest('[data-irf]'); if (f) { const e = S.entries.get(f.dataset.irf); if (e) openMealSheet(e); return; }
+        const day = ev.target.closest('[data-irday]'); if (day) { openDoseDay(day.dataset.irday); return; }
         const x = ev.target.closest('[data-irs]'); if (!x) return;
         if (x.dataset.irs === 'food') openIronFood(); else { S.exp = ironPreset(); closeSheet(); switchTab('export'); }
       };
@@ -1728,12 +1769,12 @@ function openIronFood() {
     <div class="ir-foods">${list.map(([k, n, f]) => `<button type="button" class="ir-fo" data-fo="${esc(k)}" aria-pressed="false"><span><b>${esc(n)}</b><small>${esc(f.serve)}</small></span><span class="ir-mg">about ${esc(fmtNum(f.mg))} mg</span></button>`).join('')}</div>
     ${countHTML('fo-n', 1, 'How many', 'For example 2 slices of bread.')}
     <div class="field"><span class="label">How much did they eat?</span><div class="chips">${ports.map(([k, l]) => `<button type="button" class="chip" data-fp="${k}" aria-pressed="${k === por}">${l}</button>`).join('')}</div><p class="hint">Not sure counts as half a serve.</p></div>
-    <div class="field"><label class="label" for="fo-time">Time</label><input class="input" id="fo-time" type="time" value="${nowHHMM()}"></div>
+    <div class="field"><label class="label" for="fo-time">Time</label><input class="input" id="fo-time" type="time" value="${nowHHMM()}"><p class="hint when-note" data-when hidden></p></div>
     <div class="actions sticky-save"><button type="button" class="btn primary" data-act="fo-save" disabled>Choose a food</button></div>
     <p class="hint"><button type="button" class="linkish" data-act="fo-own">Add your own food with iron from its label</button></p>`, {
     onMount: (b) => {
       const sync = () => { const s = $('[data-act="fo-save"]', b); if (!s) return; s.disabled = !pick; s.textContent = pick ? `Save · about ${fmtNum(Math.round(est() * 10) / 10)} mg` : 'Choose a food'; };
-      b.oncount = sync;
+      b.oncount = sync; whenNote(b, '#fo-time', true);
       b.onclick = async (ev) => {
         if (countClick(ev, b)) return;
         const fo = ev.target.closest('[data-fo]'); const fp = ev.target.closest('[data-fp]'); const a = ev.target.closest('[data-act]');
@@ -1742,11 +1783,12 @@ function openIronFood() {
         if (!a) return;
         if (a.dataset.act === 'fo-own') { openFoodSettings(); return; }
         if (a.dataset.act !== 'fo-save' || !pick) return;
-        const time = $('#fo-time', b).value || nowHHMM(); const m = hmMin(time); const now = Date.now();
+        const { date, time } = landsOn($('#fo-time', b).value, true); const m = hmMin(time); const now = Date.now();
         const kind = (m >= 390 && m <= 570) || (m >= 690 && m <= 810) || (m >= 1020 && m <= 1170) ? 'meal' : 'snack';
-        const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, cat: 'eat', kind, title: countVal(b, 'fo-n') > 1 ? `${countVal(b, 'fo-n')} × ${foods[pick].name}` : foods[pick].name, foods: [pick], serves: countVal(b, 'fo-n') > 1 ? countVal(b, 'fo-n') : 0, portion: por === 'unsure' ? 'half' : por, unsure: por === 'unsure' ? true : undefined, notes: '', date: today(), time, tod: todOf(time) };
+        const e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, src: 'parent', srcName: S.myName || 'Me', sev: 0, cat: 'eat', kind, title: countVal(b, 'fo-n') !== 1 ? `${countVal(b, 'fo-n')} × ${foods[pick].name}` : foods[pick].name, foods: [pick], serves: countVal(b, 'fo-n') !== 1 ? countVal(b, 'fo-n') : 0, portion: por === 'unsure' ? 'half' : por, unsure: por === 'unsure' ? true : undefined, notes: '', date, time, tod: todOf(time) };
+        const mg = est(); // before the form goes
         await saveActivity(e); closeSheet(); afterDayLog(); renderIronCard();
-        toast(`${foods[pick].name} · about ${fmtNum(Math.round(est() * 10) / 10)} mg iron`, { label: 'Undo', fn: async () => { await deleteActivity(e); afterDayLog(); renderIronCard(); } });
+        toast(`${foods[pick].name} · about ${fmtNum(Math.round(mg * 10) / 10)} mg iron`, { label: 'Undo', fn: async () => { await deleteActivity(e); afterDayLog(); renderIronCard(); } });
       };
       sync();
     },
@@ -1796,7 +1838,7 @@ export function renderToday() {
     const b = ev.target.closest('[data-nact]'); if (!b) return; const [k, x, y] = b.dataset.nact.split('|');
     if (k === 'open') openCardSheet(x);
     else if (k === 'week') { dismiss('week'); switchTab('insights'); }
-    else if (k === 'given') { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await setDose(x, today(), y, 'taken'); renderMedsCard(); renderToday(); } }); }
+    else if (k === 'given') { await setDose(x, today(), y, 'taken', { keep: true }); renderMedsCard(); renderToday(); const p = medPlans()[x]; toast(`${p ? p.name : 'Dose'} given · ${fmtTime(nowHHMM())}`, { label: 'Undo', fn: async () => { await removeDose(doseId(x, today(), y)); renderMedsCard(); renderToday(); } }); }
   };
   $('#now-sec').hidden = !rows.length;
   const oc = $('#outlook-card'); $('#know-sec').hidden = !(oc && oc.innerHTML.trim());
@@ -2730,6 +2772,16 @@ function watchPicks(root) {
   let queued = false; const soon = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; run(); }); } };
   new MutationObserver(soon).observe(root, { childList: true, subtree: true }); ['input', 'change', 'click'].forEach((t) => root.addEventListener(t, soon)); run();
 }
+// A double tap is one tap. Without this, tapping Save twice could save twice, undo what was just saved, or press whatever
+// appears underneath as the form closes.
+const ONCE = '.btn, .q-opt, .now-btn, .pr-b, [data-dose], [data-bki], [data-sl], [data-nact], [data-dd^="set"]';
+let lastTap = { el: null, at: 0, x: -99, y: -99 };
+document.addEventListener('click', (ev) => {
+  const now = Date.now(); const ago = now - lastTap.at; const el = ev.target.closest && !ev.target.closest('.tour') ? ev.target.closest(ONCE) : null; // the tour's Next can be tapped quickly
+  const samePlace = ev.isTrusted && ev.detail > 0 && Math.abs(ev.clientX - lastTap.x) < 24 && Math.abs(ev.clientY - lastTap.y) < 24;
+  if (ago >= 0 && ((el && el === lastTap.el && ago < 500) || (samePlace && ago < 350))) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
+  lastTap = el ? { el, at: now, x: ev.clientX, y: ev.clientY } : { el: null, at: 0, x: -99, y: -99 };
+}, true);
 function openSheet(title, html, { full = false, onMount } = {}) {
   restoreSheetCard(); { const sb = $('#sheet-body'); if (sb) sb.oncount = null; }
   if ($('#toast-action').hidden) $('#toast').classList.remove('show'); // an old message has nothing to say about a new form
@@ -4852,14 +4904,14 @@ async function mergeOwn(payloads) {
 }
 
 async function mergeRemote(payloads) {
-  let changed = 0; const put = [];
+  let changed = 0; const put = []; const before = new Map(); // what was here, in case the phone can't save
   const newer = newerEntry;
   for (const p of payloads) {
     if (!p || p.app !== 'littleone') continue;
     for (const r of Array.isArray(p.entries) ? p.entries : []) {
       if (!r || typeof r.id !== 'string' || !r.id) continue;
       const l = S.entries.get(r.id);
-      if (!l || newer(r, l)) { S.entries.set(r.id, r); put.push(r); changed++; }
+      if (!l || newer(r, l)) { if (!before.has(r.id)) before.set(r.id, l); S.entries.set(r.id, r); put.push(r); changed++; }
     }
     if (p.profile && (p.profile.updatedAt || 0) > (S.profile.updatedAt || 0)) {
       const fam = S.profile.family; const ppl = S.profile.people; const mds = S.profile.meds; const hm = S.profile.home; const keep = { food: S.profile.food, school: S.profile.school, simple: S.profile.simple, iron: S.profile.iron, usualWake: S.profile.usualWake };
@@ -4896,7 +4948,7 @@ async function mergeRemote(payloads) {
     }
     if (p.dev && p.dev !== S.deviceId) S.members[p.dev] = { name: String(p.name || '').slice(0, 40), at: p.at || 0 };
   }
-  await putEntries(put);
+  try { await putEntries(put); } catch (e) { before.forEach((l, id) => { if (l) S.entries.set(id, l); else S.entries.delete(id); }); throw e; } // so the next sync tries them again
   await kvSet('members', S.members);
   if (changed && $('#app').dataset.screen === 'main') {
     renderDependent();
@@ -5688,18 +5740,38 @@ const medPlans = () => cleanPlans(S.profile.meds);
 const medDoses = () => Array.from(S.entries.values()).filter((e) => e && !e.deleted && e.cat === 'meddose' && e.planId && e.date && e.slot);
 const sidefxEntries = () => Array.from(S.entries.values()).filter((e) => e && !e.deleted && e.cat === 'sidefx' && e.date && Array.isArray(e.effects));
 async function savePlans(map) { S.profile = { ...S.profile, meds: cleanPlans(map), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
-async function setDose(planId, date, slot, status, extra = {}) {
-  const id = doseId(planId, date, slot); const cur = S.entries.get(id); const now = Date.now();
-  const p = medPlans()[planId];
-  if (cur && !cur.deleted && cur.status === status && (status !== 'backup' || cur.backupIdx === extra.backupIdx)) { await saveActivity({ id, deleted: true, updatedAt: now, by: S.myName || '' }); await linkDoseLog(id, null); return; }
-  const takenAt = status === 'missed' ? '' : (extra.at || nowHHMM());
-  const bk = status === 'backup' && p ? p.backups[extra.backupIdx] : null;
-  await saveActivity({ id, createdAt: cur && cur.createdAt ? cur.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'meddose', planId, date, slot, status, backupIdx: bk ? extra.backupIdx : undefined, backupName: bk ? bk.med : undefined, sameNut: bk ? sameNutrient(p.item, bk) : undefined, reasons: Array.isArray(extra.reasons) && extra.reasons.length ? extra.reasons : undefined, amount: extra.amount ? String(extra.amount).slice(0, 40) : undefined, takenAt, tod: todForTime(slot) || 'Morning', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me', date });
-  if (p && p.supply != null && (status === 'taken' || status === 'late') && !(cur && !cur.deleted && cur.status !== 'missed')) { const all = medPlans(); all[planId] = { ...all[planId], supply: Math.max(0, p.supply - 1), updatedAt: Date.now() }; await savePlans(all); }
-  // A supplement given from the plan also goes in the log as a supplement, so nutrient totals and checks include it.
-  const item = !p || p.kind !== 'supplement' || status === 'missed' ? null : bk || p.item || { med: p.name, dose: p.dose, contents: [], product: '', units: '' };
-  await linkDoseLog(id, item ? { item, date, time: takenAt, planId } : null);
+// The bottle count follows doses actually given: down when one is marked given, back up if that's undone.
+async function countSupply(planId, before, after) {
+  const used = (st) => (st === 'taken' || st === 'late' ? 1 : 0); const d = used(before) - used(after); const all = medPlans(); const p = all[planId];
+  if (!d || !p || p.supply == null) return; all[planId] = { ...p, supply: Math.max(0, p.supply + d), updatedAt: Date.now() }; await savePlans(all);
 }
+async function removeDose(id) {
+  const cur = S.entries.get(id); if (!cur || cur.deleted) return;
+  await saveActivity({ id, deleted: true, updatedAt: Date.now(), by: S.myName || '' }); await linkDoseLog(id, null); await countSupply(cur.planId, cur.status, '');
+}
+// extra.keep: marking it the same way again keeps it. Without it, tapping the same button again clears it (the Taken, Late, Missed buttons).
+async function setDose(planId, date, slot, status, extra = {}) {
+  const id = doseId(planId, date, slot); const was = S.entries.get(id); const cur = was && !was.deleted ? was : null; const now = Date.now();
+  const p = medPlans()[planId];
+  if (!extra.keep && cur && cur.status === status && (status !== 'backup' || cur.backupIdx === extra.backupIdx)) { await removeDose(id); return; }
+  const takenAt = status === 'missed' ? '' : (extra.at || (cur && cur.takenAt) || (date === today() ? nowHHMM() : slot));
+  const bk = status === 'backup' && p ? p.backups[extra.backupIdx] : null;
+  const amount = extra.amount != null ? String(extra.amount).slice(0, 40) : cur && cur.status !== 'backup' && (status === 'taken' || status === 'late') ? cur.amount : '';
+  const reasons = Array.isArray(extra.reasons) && extra.reasons.length ? extra.reasons : extra.keep && cur ? cur.reasons : undefined;
+  const e = { id, createdAt: was && was.createdAt ? was.createdAt : now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'meddose', planId, date, slot, status, backupIdx: bk ? extra.backupIdx : undefined, backupName: bk ? bk.med : undefined, sameNut: bk ? sameNutrient(p.item, bk) : undefined, reasons, amount: amount || undefined, takenAt, tod: todForTime(slot) || 'Morning', title: '', notes: '', sev: 0, src: 'parent', srcName: S.myName || 'Me' };
+  await saveActivity(e); await countSupply(planId, cur ? cur.status : '', status); await relinkDose(e);
+}
+// A supplement given from the plan also goes in the log as a supplement, so nutrient totals and checks include it, for the
+// amount actually given.
+function doseItem(d) {
+  const p = medPlans()[d.planId]; if (!p || p.kind !== 'supplement' || d.status === 'missed') return null;
+  const bk = d.status === 'backup' && p.backups ? p.backups[d.backupIdx] : null; const it = bk || p.item || { med: p.name, dose: p.dose, contents: [], product: '', units: '' };
+  const share = d.amount ? doseShare(d.amount, (bk ? bk.dose : p.dose) || it.dose) : 1; if (share === 1) return it;
+  if (it.product) return { ...it, dose: d.amount, units: String(Math.round((+it.units || stdUnits(it.product)) * share * 100) / 100) };
+  const k = (doseCount(it.dose, it.med).n * share) / doseCount(d.amount, it.med).n;
+  return { ...it, dose: d.amount, contents: Math.abs(k - 1) < 0.001 ? it.contents : (it.contents || []).map((c) => ({ ...c, amount: scaleAmount(c.amount, k) })) };
+}
+const relinkDose = (d) => { const item = doseItem(d); return linkDoseLog(d.id, item ? { item, date: d.date, time: d.takenAt || d.slot, planId: d.planId } : null); };
 async function linkDoseLog(doseIdStr, info) {
   const lid = `${doseIdStr}l`; const cur = S.entries.get(lid); const now = Date.now();
   if (!info) { if (cur && !cur.deleted) await saveActivity({ id: lid, deleted: true, updatedAt: now, by: S.myName || '' }); return; }
@@ -5717,12 +5789,12 @@ export function renderMedsCard() {
   if (!Object.keys(active).length && !S.medView) { box.innerHTML = ''; return; }
   const doses = medDoses(); const rows = todayRows(active, doses.filter((d) => d.date === t), t, nowMin());
   const prn = Object.entries(active).filter(([, p]) => isPrn(p));
-  const stat = [['taken', 'Taken'], ['late', 'Late'], ['missed', 'Missed']];
-  const rowHTML = rows.map((r) => `<div class="med-row"><div class="med-name"><b>💊 ${esc(r.plan.name)}</b><small>${esc([r.plan.dose, fmtTime(r.slot)].filter(Boolean).join(' · '))}${r.overdue ? ` · due ${r.overdue >= 60 ? fmtDur(r.overdue) : `${r.overdue} min`} ago` : !r.status && hmMin(r.slot) - nowMin() > 0 && hmMin(r.slot) - nowMin() <= SOON_MIN ? ` · in ${hmMin(r.slot) - nowMin()} min` : ''}</small>${r.dose ? `<small>${r.status === 'missed' ? 'Missed' : r.status === 'late' ? 'Given late' : r.status === 'backup' ? `Gave backup${r.dose.backupName ? `: ${esc(r.dose.backupName)}` : ''}` : 'Taken'}${r.dose.takenAt ? ` at ${esc(fmtTime(r.dose.takenAt))}` : ''} · ${esc(r.dose.srcName || r.dose.by || '')}</small>` : ''}</div>
+  const stat = [['taken', 'Taken'], ['late', 'Late'], ['missed', 'Missed']]; const openY = S.medView ? 0 : unticked(addDays(t, -1)).filter((r) => doses.some((d) => d.planId === r.id && d.date < t)).length; // only for ones already being ticked off
+  const rowHTML = rows.map((r) => `<div class="med-row"><div class="med-name"><b>💊 ${esc(r.plan.name)}</b><small>${esc([r.plan.dose, fmtTime(r.slot)].filter(Boolean).join(' · '))}${r.overdue ? ` · due ${r.overdue >= 60 ? fmtDur(r.overdue) : `${r.overdue} min`} ago` : !r.status && hmMin(r.slot) - nowMin() > 0 && hmMin(r.slot) - nowMin() <= SOON_MIN ? ` · in ${hmMin(r.slot) - nowMin()} min` : ''}</small>${r.dose ? `<small>${r.status === 'missed' ? 'Missed' : r.status === 'late' ? 'Given late' : r.status === 'backup' ? `Gave backup${r.dose.backupName ? `: ${esc(r.dose.backupName)}` : ''}` : 'Taken'}${r.dose.takenAt ? ` at ${esc(fmtTime(r.dose.takenAt))}` : ''} · ${esc(r.dose.srcName || r.dose.by || '')}${r.status === 'missed' ? '' : `${r.dose.amount && r.dose.amount !== r.plan.dose ? ` · ${esc(r.dose.amount)}` : ''} <button type="button" class="linkish" data-dedit="${esc(r.dose.id)}">Change</button>`}</small>` : ''}</div>
     <div class="act-btns">${stat.map(([k, l]) => `<button type="button" class="chip" data-dose="${esc(r.id)}|${r.slot}|${k}" aria-pressed="${r.status === k}">${l}</button>`).join('')}${r.plan.backups.length ? `<button type="button" class="chip${r.plan.oos ? ' chip-hi' : ''}" data-bkp="${esc(r.id)}|${r.slot}" aria-pressed="${r.status === 'backup'}">Gave backup</button>` : ''}</div>${r.plan.oos ? `<small class="med-oos">Out of stock${r.plan.backups.length ? `, so the backup (${esc(r.plan.backups[0].med)}) is the one to give` : ''}.</small>` : ''}</div>`).join('');
   const prnHTML = prn.map(([id, p]) => {
     const st = prnStatus(p, doses.filter((d) => d.planId === id), Date.now());
-    const line = st ? `last ${fmtTime(hmFromMs(st.last))} · ${st.canNow ? 'can be given now' : `next from ${fmtTime(hmFromMs(st.next))}${st.reason === 'max' ? ' (24-hour limit)' : ''}`}${st.max24 ? ` · ${st.count} of ${st.max24} in 24 h` : ` · ${st.count} in 24 h`}` : 'as needed';
+    const line = st ? `last ${whenMs(st.last)} · ${prnNext(st)}${st.max24 ? ` · ${st.count} of ${st.max24} in 24 h` : ` · ${st.count} in 24 h`}` : 'as needed';
     return `<div class="med-row"><div class="med-name"><b>💊 ${esc(p.name)}</b><small>${esc([p.dose, line].filter(Boolean).join(' · '))}</small>${p.weightNote ? `<small>${esc(p.weightNote)}</small>` : ''}${p.supply != null && p.supply <= (p.lowAt || 0) ? `<small class="med-oos">Running low: ${p.supply} left${p.repeats != null ? `, ${p.repeats} repeat${p.repeats === 1 ? '' : 's'} on the script` : ''}</small>` : ''}</div><div class="act-btns"><button type="button" class="chip" data-prn="${esc(id)}">Give a dose</button></div></div>`;
   }).join('');
   const off = rows.filter((r) => r.status === 'missed').length; const late = rows.filter((r) => r.status === 'late').length;
@@ -5730,9 +5802,9 @@ export function renderMedsCard() {
   const nextGoal = Object.entries(active).map(([id, p]) => retestInfo(p, id, doses, t)).filter((r) => r && r.days >= 0).sort((a, b) => a.days - b.days)[0];
   const given = rows.filter((r) => r.status === 'taken' || r.status === 'late').length;
   const msum = (rows.length ? `${given} of ${rows.length} given${off ? ` · ${off} missed` : ''}` : 'As needed only') + (nextGoal ? ` · ${nextGoal.short}` : '');
-  box.innerHTML = foldCard('meds', S.medView === 'supplement' ? 'Supplements' : S.medView === 'medicine' ? 'Medicines' : 'Medicines and supplements', msum, `${!rowHTML && !prn.length ? `<p class="hint">No ${S.medView === 'supplement' ? 'supplements' : 'medicines'} in the plan yet. Add one with Manage the list.</p>` : ''}${rowHTML}${prnHTML}${goalHTML}
+  box.innerHTML = foldCard('meds', S.medView === 'supplement' ? 'Supplements' : S.medView === 'medicine' ? 'Medicines' : 'Medicines and supplements', msum, `${openY ? `<p class="med-goal">${esc(openY === 1 ? 'A dose' : `${openY} doses`)} yesterday ${openY === 1 ? "wasn't" : "weren't"} ticked. <button type="button" class="linkish" data-act="med-yday">Fill in yesterday</button></p>` : ''}${!rowHTML && !prn.length ? `<p class="hint">No ${S.medView === 'supplement' ? 'supplements' : 'medicines'} in the plan yet. Add one with Manage the list.</p>` : ''}${rowHTML}${prnHTML}${goalHTML}
     ${off ? '<p class="hint">A dose was missed. Noting how the day goes helps show whether it made a difference.</p>' : late ? '<p class="hint">A dose was given late today.</p>' : ''}
-    <div class="act-btns mt10"><button type="button" class="chip" data-act="med-effect">Note an effect</button>${S.medView ? `<button type="button" class="chip" data-act="one-off">Log a one-off ${S.medView === 'supplement' ? 'supplement' : 'dose'}</button>` : ''}<button type="button" class="chip" data-act="med-manage">Manage the list</button></div>`, rows.some((r) => (r.overdue && r.status !== 'taken' && r.status !== 'late') || (!r.status && hmMin(r.slot) - nowMin() >= 0 && hmMin(r.slot) - nowMin() <= SOON_MIN)), 'act-card');
+    <div class="act-btns mt10"><button type="button" class="chip" data-act="med-effect">Note an effect</button>${S.medView ? `<button type="button" class="chip" data-act="one-off">Log a one-off ${S.medView === 'supplement' ? 'supplement' : 'dose'}</button>` : ''}<button type="button" class="chip" data-act="med-past">Past days</button><button type="button" class="chip" data-act="med-manage">Manage the list</button></div>`, rows.some((r) => (r.overdue && r.status !== 'taken' && r.status !== 'late') || (!r.status && hmMin(r.slot) - nowMin() >= 0 && hmMin(r.slot) - nowMin() <= SOON_MIN)), 'act-card');
   setAttn('meds', rows.some((r) => r.overdue && !['taken', 'late', 'missed'].includes(r.status)));
   S.medsSoon = rows.some((r) => !r.status && !r.overdue && hmMin(r.slot) - nowMin() >= 0 && hmMin(r.slot) - nowMin() <= SOON_MIN);
   box.onclick = async (ev) => {
@@ -5745,10 +5817,32 @@ export function renderMedsCard() {
       openSheet('Which backup?', `<div class="chips">${p.backups.map((x, i) => `<button type="button" class="chip" data-bki="${i}">${esc([x.med, x.dose].filter(Boolean).join(', '))}</button>`).join('')}</div>`, { onMount: (sb) => { sb.onclick = async (e2) => { const c = e2.target.closest('[data-bki]'); if (!c) return; closeSheet(); await setDose(id, today(), slot, 'backup', { backupIdx: +c.dataset.bki }); refresh(); toast(`Logged ${p.backups[+c.dataset.bki].med}`); }; } });
     }
     else if (b.dataset.prn) openPrnSheet(b.dataset.prn);
+    else if (b.dataset.dedit) { const d = S.entries.get(b.dataset.dedit); if (d) openDoseEdit(d, true); }
+    else if (b.dataset.act === 'med-yday' || b.dataset.act === 'med-past') openDoseDay(addDays(today(), -1));
     else if (b.dataset.act === 'one-off') openLogFor(S.medView === 'supplement' ? 'supplement' : 'medication');
     else if (b.dataset.act === 'med-effect') openEffectSheet();
     else if (b.dataset.act === 'med-manage') openMedManage();
   };
+}
+// One past day's planned doses, to tick off ones that were given but not logged, or correct them.
+function unticked(date) { const all = medPlans(); return todayRows(all, medDoses().filter((d) => d.date === date), date, 0).filter((r) => !r.status); }
+function openDoseDay(date) {
+  const t = today(); if (date > t) return;
+  const draw = () => {
+    const rows = todayRows(medPlans(), medDoses().filter((d) => d.date === date), date, 0);
+    return `<div class="dd-nav"><button type="button" class="chip" data-dd="prev">‹ Day before</button><b>${date === t ? 'Today' : date === addDays(t, -1) ? 'Yesterday' : esc(fmtDayShort(date))}</b><button type="button" class="chip" data-dd="next"${date >= t ? ' disabled' : ''}>Day after ›</button></div>
+      ${rows.map((r) => `<div class="med-row"><div class="med-name"><b>${esc(r.plan.name)}</b><small>${esc([(r.dose && r.dose.amount) || r.plan.dose, fmtTime(r.slot)].filter(Boolean).join(' · '))}</small>${r.status && r.status !== 'missed' ? `<small>Given at ${esc(fmtTime(r.dose.takenAt || r.slot))} <button type="button" class="linkish" data-dd="edit|${esc(r.dose.id)}">Change</button></small>` : ''}</div><div class="act-btns">${[['taken', 'Given'], ['late', 'Late'], ['missed', 'Missed']].map(([k, l]) => `<button type="button" class="chip" data-dd="set|${esc(r.id)}|${r.slot}|${k}" aria-pressed="${r.status === k}">${l}</button>`).join('')}</div></div>`).join('') || '<p class="hint">No planned doses on this day.</p>'}
+      <p class="hint">Given saves the planned time. Use Change if the time or amount was different. Tap the same button again to clear it.</p>`;
+  };
+  const refresh = () => { renderMedsCard(); renderOutlook(); renderToday(); if (S.tab === 'insights') renderInsights(); };
+  openSheet('Planned doses', draw(), { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const x = ev.target.closest('[data-dd]'); if (!x) return; const [k, id, slot, st] = x.dataset.dd.split('|');
+      if (k === 'prev' || k === 'next') { const to = addDays(date, k === 'prev' ? -1 : 1); if (to > t) return; date = to; b.innerHTML = draw(); }
+      else if (k === 'edit') { const d = S.entries.get(id); const day = date; if (d) openDoseEdit(d, true, () => openDoseDay(day)); }
+      else if (k === 'set') { await setDose(id, date, slot, st); b.innerHTML = draw(); refresh(); }
+    };
+  } });
 }
 function openMedManage() {
   const plans = Object.entries(medPlans()).filter(([, p]) => !p.removed && (!S.medView || p.kind === S.medView)).sort((a, b) => a[1].name.localeCompare(b[1].name)); const t = today();

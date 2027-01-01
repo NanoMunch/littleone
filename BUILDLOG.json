@@ -1,5 +1,5 @@
 {
-  "version": "1.53.0",
+  "version": "1.54.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -320,6 +320,10 @@
     {
       "date": "2027-01-01",
       "notes": "1.53.0 New versions now load by themselves when you open the app, and the Update bar shows on the Family board too. Every screen was checked for a way out: Back to Today stays in view on long log forms, and so does Back in Settings. On iPhone, PDFs open through the share menu, because opening one directly could fill the screen with no way back. Settings, Privacy, version and updates has a button to check for a new version."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.54.0 Fixes from a full check, mostly for medicines. Iron from a supplement on your medicine plan was counted twice; it's now counted once, and past days and reports correct themselves. A double tap on Save no longer deletes an as-needed dose or saves things twice. A dose, temperature or meal from before midnight that's logged after midnight now goes on the right day. An as-needed medicine only says it can be given when you've set the hours apart, and gaps over 24 hours work. Changing the amount given now changes the iron and supplement totals. New: change the time or amount of any dose, fill in doses on past days (Medicines and supplements, Past days), Undo after giving a dose, half amounts under How many, and Sausage and Ham as iron foods. School and care aren't counted as attended on public holidays, or in Victorian school holidays for a school or kinder. Saving and syncing recover better when a phone drops its storage or connection."
     }
   ]
 }

@@ -59,8 +59,10 @@ export function toUnit(lim, text) {
 // How many of the thing was given, since label strengths are per gummy, drop or tablet: "2 gummies", "2", "2x",
 // "½ tablet", "two chews". A volume or weight ("5 ml", "1 tsp") counts as one, as does a bare number for a liquid.
 export const isLiquidName = (name) => LIQUID_RE.test(String(name || ''));
+// As people type it: "2gummies", "2.5ml" and "1 1/2" read the same as "2 gummies", "2.5 ml" and "1.5".
+const typed = (text) => String(text || '').trim().replace(/\s+/g, ' ').replace(/(\d)([a-zµμ])/gi, '$1 $2').replace(/^(\d+) (\d)\/(\d)(?!\d)/, (all, w, a, b) => (+b ? String(+w + a / b) : all));
 export function doseCount(dose, name = '') {
-  const s = String(dose || '').trim().replace(/\s+/g, ' ');
+  const s = typed(dose);
   const m = NUM_RE.exec(s); if (!m) return { n: 1, text: '' };
   const tok = m[1].toLowerCase().replace(/\s+/g, ' '); const rest = m[2].trim();
   let v;
@@ -73,6 +75,28 @@ export function doseCount(dose, name = '') {
   const u = UNIT_RE.exec(rest); if (!u) return { n: 1, text: '' };
   return { n: v, text: `${m[1].trim()} ${u[1]}` };
 }
+
+// How much of the usual dose was given: "2.5 ml" of "5 ml" is 0.5, "1 gummy" of "2 gummies" is 0.5, "half" is 0.5.
+// 1 when it can't be worked out (no number, or different units), so nothing is changed on a guess.
+const doseParts = (text) => {
+  const m = NUM_RE.exec(typed(text)); if (!m) return null;
+  const tok = m[1].toLowerCase().replace(/\s+/g, ' '); let v; let part = false;
+  if (/\//.test(tok)) { const [a, b] = tok.split('/').map((x) => parseFloat(x)); v = b ? a / b : NaN; part = true; }
+  else if (WORDS[tok] != null) { v = WORDS[tok]; part = v < 1; }
+  else if (FRAC[tok]) { v = FRAC[tok]; part = true; }
+  else { const f = tok.match(/[½¼¾⅓⅔]$/); v = parseFloat(tok.replace(',', '.')) + (f ? FRAC[f[0]] : 0); }
+  const w = (/^(?:of\s+)?(?:the\s+|a\s+)?([a-zµμ]+)/i.exec(m[2].trim()) || ['', ''])[1].toLowerCase();
+  const unit = /^(?:mls?|millilit(?:re|er)s?)$/.test(w) ? 'ml' : w.replace(/ies$/, 'y').replace(/s$/, '');
+  return v > 0 ? { v, unit: unit === 'dose' ? '' : unit, part } : null;
+};
+export function doseShare(given, usual) {
+  const g = doseParts(given); if (!g) return 1;
+  if (g.part && !g.unit) return g.v; // "half": half of whatever the usual dose is
+  const u = doseParts(usual); if (!u || (g.unit && u.unit && g.unit !== u.unit)) return 1;
+  const r = g.v / u.v; return r > 0 && r <= 20 ? r : 1;
+}
+// "16 mg" times 0.5 is "8 mg"
+export const scaleAmount = (text, by) => String(text || '').replace(/\d+(?:[.,]\d+)?/, (n) => fmtNum(parseFloat(n.replace(',', '.')) * by));
 
 // Nutrients in one entry. `contents` should already be totals for ready-made products (multiplier 1).
 export function entryNutrients(e) {

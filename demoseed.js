@@ -20,9 +20,9 @@ export async function seedDemo({ kvSet, putEntries, version }) {
   const out = []; const add = (e) => { const c = ms(e.date, e.time || '12:00'); out.push({ createdAt: c, updatedAt: c, ...by, ...e, tod: e.tod || tod(e.time || '12:00') }); };
 
   const VITD = 'ab12cd34ef'; const IRON = 'bc23de45f0'; const PARA = 'cd34ef5601';
-  const school = { id: 'bay', name: 'Bayside Primary', type: 'school', days: [1, 2, 3, 4, 5], start: '08:50', end: '15:20', pack: true,
+  const school = { id: 'bay', name: 'Bayside Primary', type: 'school', days: [1, 2, 3, 4, 5], start: '08:50', end: '15:20', hols: 'open', pack: true,
     breaks: [{ id: 'mt', name: 'Recess' }, { id: 'lu', name: 'Lunch' }], contact: 'Room 4 teacher', email: '', phone: '' };
-  const oshc = { id: 'osh', name: 'After school care', type: 'other', days: [2, 4], start: '15:20', end: '17:45', pack: false, breaks: [] };
+  const oshc = { id: 'osh', name: 'After school care', type: 'other', days: [2, 4], start: '15:20', end: '17:45', hols: 'open', pack: false, breaks: [] };
   const sickAgo = 10; // a short illness ten days ago
 
   const profile = {

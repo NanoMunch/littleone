@@ -10,9 +10,11 @@
 //   beans 1 mg, broccoli 0.4 mg, white bread 1 slice 0.3 mg, wholemeal 0.7 mg, pasta ½ cup 0.3 mg, peanut butter 1 tbs
 //   0.5 mg, 10 cashews 0.8 mg, dried apricots 5 halves 0.8 mg, sultanas 1 tbs 0.3 mg), and the Weet-Bix panel
 //   (3.0 mg per 2 biscuits, 31 g). Amounts below are for a small child's serve and are rough by design.
+// - Sausage and ham (checked 1 January 2027): Canberra Health Services, "Tuckatalk: children and iron" (cooked pork or beef
+//   sausage 1.3-1.6 mg per 100 g, leg ham 0.6 mg per 100 g); Australian Institute of Sport (2 thin beef sausages 1.5 mg).
 // - Iron medicine and milk: give at least two hours apart (WA Health); give with vitamin C, e.g. orange juice (RCH).
-import { LIMITS, entryNutrients, toUnit } from './nutrients.js';
-import { activeOn, slotsFor, isPrn } from './meds.js';
+import { LIMITS, entryNutrients, toUnit, doseShare } from './nutrients.js';
+import { activeOn, slotsFor, isPrn, pairDoses } from './meds.js';
 
 export const IRON_RE = /\biron\b|ferr(?:ous|ic|o)/i;
 export const IRON_REF = { '1-3': 9, '4-8': 10, '9-13': 8 };
@@ -30,6 +32,7 @@ export const IRON_FOOD = {
   eggs: { mg: 1, serve: '1 large egg' },
   cereal: { mg: 1.1, serve: '30 g oats or plain cereal' },
   greens: { mg: 0.8, serve: '½ cup' },
+  sausage: { mg: 0.8, serve: '1 thin sausage, about 60 g. Count a thick one as 2' },
   chicken: { mg: 0.6, serve: 'Small serve, about 65 g' },
   fish: { mg: 0.6, serve: 'Small serve, about 65 g' },
   dried: { mg: 0.6, serve: 'Small handful' },
@@ -37,6 +40,7 @@ export const IRON_FOOD = {
   nuts: { mg: 0.5, serve: '1 tbsp spread or 10 nuts' },
   veg: { mg: 0.4, serve: '½ cup' },
   pasta: { mg: 0.3, serve: '½ cup cooked' },
+  ham: { mg: 0.3, serve: '2 slices, about 50 g' },
 };
 
 const num = (v, lo, hi) => { const n = Math.round((+v || 0) * 10) / 10; return n >= lo && n <= hi ? n : 0; };
@@ -71,7 +75,7 @@ const hm = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[
 // foods (all foods by id), contentsOf(entry), countFood, nowMin (only for today: later doses aren't due yet) }.
 export function ironDay(date, ctx) {
   const { plans = {}, doses = [], logs = [], meals = [], foods = {}, contentsOf, countFood = true, nowMin = null } = ctx;
-  const items = []; let due = 0; let given = 0; let missed = 0; let prescribed = 0; let upcoming = 0;
+  const items = []; const counted = new Set(); let due = 0; let given = 0; let missed = 0; let prescribed = 0; let upcoming = 0;
   for (const [pid, p] of Object.entries(plans)) {
     if (!isIronPlan(p, contentsOf)) continue;
     const mg = planIron(p, contentsOf);
@@ -80,19 +84,21 @@ export function ironDay(date, ctx) {
     prescribed += (mg || 0) * slots.length;
     const add = (d, slot) => {
       const bk = d.status === 'backup' && p.backups ? p.backups[d.backupIdx] : null;
-      const amt = bk ? ironIn(bk, contentsOf) : mg;
+      const full = bk ? ironIn(bk, contentsOf) : mg; const amt = full == null ? null : full * doseShare(d.amount, bk ? bk.dose : p.dose);
+      counted.add(`${d.id}l`);
       items.push({ kind: 'med', src: bk ? bk.med : p.name, mg: amt, time: d.takenAt || slot || '', planId: pid, slot, late: d.status === 'late', id: d.id });
     };
-    for (const s of slots) {
-      const d = mine.find((x) => x.slot === s);
+    const paired = pairDoses(slots, isPrn(p) ? [] : mine);
+    for (const { slot: s, dose: d } of paired.rows) {
       if (d && d.status !== 'missed') { due += 1; given += 1; add(d, s); }
       else if (nowMin != null && !d && hm(s) > nowMin) upcoming += 1;
       else { due += 1; missed += 1; }
     }
-    if (isPrn(p)) mine.filter((d) => d.status !== 'missed').forEach((d) => add(d, ''));
+    (isPrn(p) ? mine : paired.extra).filter((d) => d.status !== 'missed').forEach((d) => add(d, ''));
   }
   for (const e of logs) {
-    if (e.deleted || e.planId || e.date !== date || !(e.cat === 'supplement' || e.cat === 'medication')) continue;
+    // A supplement given from the plan is also saved as a supplement entry (the dose's id plus "l"). It's the same dose: count it once.
+    if (e.deleted || e.planId || counted.has(e.id) || e.date !== date || !(e.cat === 'supplement' || e.cat === 'medication')) continue;
     const mg = ironIn(e, contentsOf);
     if (mg == null && !IRON_RE.test(e.med || '')) continue;
     items.push({ kind: 'med', src: e.med || 'Supplement', mg, time: e.time || '', id: e.id, log: true });

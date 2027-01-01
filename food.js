@@ -1,6 +1,7 @@
 // Food (simple or detailed) and the school lunch box. Pure functions only.
 // Simple mode gives a rough picture by food group, with a few nutrients as "good source / some". These tiers are general
 // food-group knowledge for a typical child serve, not measured values, and there are no calories or targets.
+import { PUBLIC, inBreak } from './holidays.js';
 export const GROUPS = { grains: 'Grains', veg: 'Vegetables', fruit: 'Fruit', dairy: 'Dairy', protein: 'Protein', other: 'Other' };
 export const NUTS = { iron: 'Iron', calcium: 'Calcium', protein: 'Protein', fibre: 'Fibre' };
 // tiers: 2 good source, 1 some
@@ -19,6 +20,8 @@ export const FOODS = {
   redmeat: { name: 'Red meat', group: 'protein', t: { iron: 2, protein: 2 } },
   chicken: { name: 'Chicken', group: 'protein', t: { protein: 2, iron: 1 } },
   fish: { name: 'Fish', group: 'protein', t: { protein: 2, iron: 1 } },
+  sausage: { name: 'Sausage', group: 'protein', t: { iron: 1, protein: 2 } },
+  ham: { name: 'Ham', group: 'protein', t: { protein: 2 } },
   pasta: { name: 'Pasta or rice', group: 'grains', t: { protein: 1 } },
   legumes: { name: 'Beans or lentils', group: 'protein', t: { iron: 1, fibre: 2, protein: 1 } },
   nuts: { name: 'Nuts, seeds or spreads', group: 'protein', t: { iron: 1, protein: 1, fibre: 1 } },
@@ -71,13 +74,17 @@ export function dayTotals(meals, cfg, supplementContents = []) {
 // ---- school and lunch box
 export const EATEN = { '0': 'Untouched', '25': 'A quarter', '33': 'A third', '50': 'Half', '75': 'Three quarters', '100': 'All' };
 export const PLACE_TYPES = { school: 'School', daycare: 'Daycare', kinder: 'Kinder', fdc: 'Family day care', other: 'Other' };
+// Is the place shut on holidays? By default a school or kinder is shut in school holidays, and anywhere is shut on public holidays.
+export const HOLS = { school: 'Closed in school holidays', public: 'Closed on public holidays only', open: 'Open all year' };
+export const holsOf = (p) => (HOLS[p.hols] ? p.hols : p.type === 'school' || p.type === 'kinder' ? 'school' : 'public');
+const onHoliday = (p, d) => { const h = holsOf(p); return h !== 'open' && (!!PUBLIC[d] || (h === 'school' && inBreak(d))); };
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const cleanBreaks = (arr, dflt) => (Array.isArray(arr) ? arr : dflt).map((b) => ({ id: /^[a-z0-9]{1,12}$/.test(b && b.id) ? b.id : '', name: txt(b && b.name, 30) })).filter((b) => b.id && b.name).slice(0, 4);
 export function cleanPlace(p) {
   if (!p || !/^[a-z0-9]{1,12}$/.test(p.id || '')) return null; const name = txt(p.name, 40); if (!name) return null;
   return { id: p.id, name, type: PLACE_TYPES[p.type] ? p.type : 'school', days: Array.from(new Set((Array.isArray(p.days) ? p.days : []).map(Number).filter((d) => d >= 0 && d <= 6))).sort(),
     start: HM.test(p.start || '') ? p.start : '', end: HM.test(p.end || '') ? p.end : '', pack: p.pack !== false, breaks: cleanBreaks(p.breaks, []),
-    email: txt(p.email, 80), phone: txt(p.phone, 30).replace(/[^\d+ ]/g, ''), contact: txt(p.contact, 40), removed: !!p.removed };
+    email: txt(p.email, 80), phone: txt(p.phone, 30).replace(/[^\d+ ]/g, ''), contact: txt(p.contact, 40), hols: HOLS[p.hols] ? p.hols : '', removed: !!p.removed };
 }
 export function cleanSchool(c) {
   c = c && typeof c === 'object' ? c : {};
@@ -91,7 +98,7 @@ export function cleanSchool(c) {
 }
 const dow = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).getDay(); };
 const closed = (sc, p, d) => sc.off.some((o) => d >= o.from && d <= o.to && (!o.place || o.place === p.id));
-export const placesOn = (sc, d) => sc.places.filter((p) => p.days.includes(dow(d)) && !closed(sc, p, d));
+export const placesOn = (sc, d) => sc.places.filter((p) => p.days.includes(dow(d)) && !closed(sc, p, d) && !onHoliday(p, d));
 export const breaksOn = (sc, d) => placesOn(sc, d).filter((p) => p.pack).flatMap((p) => p.breaks.map((b) => ({ ...b, place: p.name, placeId: p.id })));
 export const isSchoolDay = (sc, d) => !!sc.on && breaksOn(sc, d).length > 0;
 export function nextSchoolDay(sc, from, addDays) { for (let i = 1; i <= 14; i++) { const d = addDays(from, i); if (isSchoolDay(sc, d)) return d; } return ''; }
@@ -108,7 +115,11 @@ export function attendRow(p, a) {
   if (out && mins) mins = Math.max(0, mins - (toM(out.to) - toM(out.from)));
   return { place: p, absent: false, start, end, mins, out, late: start !== p.start ? start : '', early: end !== p.end ? end : '', reason: ABSENCE[st.reason] ? st.reason : '', note: txt(st.note, 120), told: +st.told || 0, changed: !!(st.arrive || st.leave || out) };
 }
-export function attendDay(sc, d, getEntry) { if (!sc.on) return []; return placesOn(sc, d).map((p) => attendRow(p, getEntry(attendId(d, p.id)))); }
+// Days the place was open, plus any holiday someone has logged attendance for.
+export function attendDay(sc, d, getEntry) {
+  if (!sc.on) return []; const open = new Set(placesOn(sc, d).map((p) => p.id));
+  return sc.places.map((p) => ({ p, e: getEntry(attendId(d, p.id)) })).filter(({ p, e }) => open.has(p.id) || (e && !e.deleted && p.days.includes(dow(d)) && onHoliday(p, d) && !closed(sc, p, d))).map(({ p, e }) => attendRow(p, e));
+}
 export const lunchId = (date, breakId) => `lb${date.replace(/-/g, '')}${breakId}`;
 export function cleanLunchItems(items) {
   return (Array.isArray(items) ? items : []).map((i) => ({ name: txt(i && i.name, 50), where: txt(i && i.where, 80), eaten: EATEN[i && i.eaten] ? String(i.eaten) : '', part: txt(i && i.part, 80), done: !!(i && i.done) })).filter((i) => i.name).slice(0, 15);

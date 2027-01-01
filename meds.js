@@ -65,11 +65,21 @@ export function doseId(planId, date, slot) {
 // doses: entries { planId, date, slot, status: 'taken'|'late'|'backup'|'missed' }. A backup counts as given.
 export function statusMap(doses) { const m = new Map(); for (const d of doses) m.set(`${d.planId}|${d.date}|${d.slot}`, d); return m; }
 
+// Match a day's doses to the plan's times. A dose logged before the plan's times were changed still belongs to that day, so
+// what's left over fills the gaps instead of the day showing as missed. extra: doses beyond the plan's times.
+export function pairDoses(slots, mine) {
+  const left = mine.slice().sort((a, b) => String(a.slot).localeCompare(String(b.slot)));
+  const rows = slots.map((slot) => { const i = left.findIndex((d) => d.slot === slot); return { slot, dose: i < 0 ? null : left.splice(i, 1)[0] }; });
+  rows.forEach((r) => { if (!r.dose && left.length) r.dose = left.shift(); });
+  return { rows, extra: left };
+}
+const byDay = (doses) => { const m = new Map(); for (const d of doses) { const k = `${d.planId}|${d.date}`; if (!m.has(k)) m.set(k, []); m.get(k).push(d); } return (id, date) => m.get(`${id}|${date}`) || []; };
+
 // Today's rows: every scheduled slot with its status, and how overdue (minutes) when nothing is logged yet.
 export function todayRows(plans, doses, date, nowMin) {
-  const sm = statusMap(doses); const rows = [];
-  for (const [id, p] of Object.entries(plans)) for (const slot of slotsFor(p, date)) {
-    const d = sm.get(`${id}|${date}|${slot}`); const due = mins(slot);
+  const on = byDay(doses); const rows = [];
+  for (const [id, p] of Object.entries(plans)) for (const { slot: planned, dose: d } of pairDoses(slotsFor(p, date), on(id, date)).rows) {
+    const slot = d ? d.slot : planned; const due = mins(slot);
     rows.push({ id, plan: p, slot, dose: d || null, status: d ? d.status : '', overdue: !d && nowMin - due >= 30 ? nowMin - due : 0 });
   }
   return rows.sort((a, b) => a.slot.localeCompare(b.slot) || a.plan.name.localeCompare(b.plan.name));
@@ -77,11 +87,11 @@ export function todayRows(plans, doses, date, nowMin) {
 
 // Past days (excluding today): how many scheduled doses were taken (on time or late), late, or missed or unlogged.
 export function adherence(plans, doses, todayStr, days = 14) {
-  const sm = statusMap(doses); const out = {};
+  const on = byDay(doses); const out = {};
   for (const [id, p] of Object.entries(plans)) {
     let due = 0; let taken = 0; let late = 0; let missed = 0; let unlogged = 0;
-    for (let i = 1; i <= days; i++) for (const slot of slotsFor(p, addDays(todayStr, -i))) {
-      due++; const d = sm.get(`${id}|${addDays(todayStr, -i)}|${slot}`);
+    for (let i = 1; i <= days; i++) for (const { dose: d } of pairDoses(slotsFor(p, addDays(todayStr, -i)), on(id, addDays(todayStr, -i))).rows) {
+      due++;
       if (!d) unlogged++; else if (d.status === 'missed') missed++; else { taken++; if (d.status === 'late') late++; }
     }
     if (due) out[id] = { name: p.name, due, taken, late, missed, unlogged };
@@ -120,11 +130,11 @@ export function beforeAfter(points, ratings, nights, todayStr) {
 
 // Days where every scheduled dose was taken compared with days where a dose was missed or late, by the child's rating that day.
 export function missedLink(plans, doses, ratings, todayStr, days = 60) {
-  const sm = statusMap(doses); const good = []; const bad = [];
+  const on = byDay(doses); const good = []; const bad = [];
   for (let i = 1; i <= days; i++) {
     const date = addDays(todayStr, -i); if (!ratings.has(date)) continue;
     let any = false; let off = false;
-    for (const [id, p] of Object.entries(plans)) for (const slot of slotsFor(p, date)) { const d = sm.get(`${id}|${date}|${slot}`); if (!d) continue; any = true; if (d.status !== 'taken' && d.status !== 'backup') off = true; }
+    for (const [id, p] of Object.entries(plans)) for (const { dose: d } of pairDoses(slotsFor(p, date), on(id, date)).rows) { if (!d) continue; any = true; if (d.status !== 'taken' && d.status !== 'backup') off = true; }
     if (!any) continue;
     (off ? bad : good).push(ratings.get(date));
   }
@@ -177,7 +187,7 @@ export function reminderIcs(p, today, uid) {
   const t = p.times[0].replace(':', ''); const d = (s) => s.replace(/-/g, '');
   const esc = (v) => String(v).replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
   const stamp = d(today) + 'T000000Z';
-  const end = String(Math.min(2359, +t + 10)).padStart(4, '0');
+  const em = Math.min(1439, mins(p.times[0]) + 10); const end = `${pad(Math.floor(em / 60))}${pad(em % 60)}`;
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Little One//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:${uid}@littleone`, `DTSTAMP:${stamp}`,
     `DTSTART:${d(today)}T${t}00`, `DTEND:${d(today)}T${end}00`, `RRULE:FREQ=DAILY;UNTIL=${d(p.retest)}T235900`,
     `SUMMARY:${esc(`${p.name}${p.dose ? ' ' + p.dose : ''}`)}`, `DESCRIPTION:${esc(`Keep up the daily dose so the ${p.retestLabel || 'retest'} gives an effective result.`)}`,

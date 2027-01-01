@@ -1379,3 +1379,10 @@ html[data-view="log"] #log-back, .set-page > .back-btn { position: sticky; z-ind
 html[data-view="log"] #log-back { top: var(--top-h, 0px); }
 .set-page > .back-btn { top: -16px; } /* the sheet's own padding counts, so this takes it back */
 html.typing[data-view="log"] #log-back { position: static; }
+
+/* ---------- 1.54: planned doses, day by day ---------- */
+.dd-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; } .dd-nav b { text-align: center; } .dd-nav .chip { white-space: nowrap; } .dd-nav .chip:disabled { opacity: .45; }
+.when-note { margin: 6px 0 0; color: var(--ink); } .field.two + .when-note { margin: -6px 0 14px; }
+.med-row small .linkish, .med-goal .linkish, .hint .linkish { padding: 4px 2px; font-size: inherit; }
+.hint + .time-bars { margin-top: 12px; }
+:root[data-skin="day"] .wk { column-gap: 8px; } :root[data-skin="day"] .wk b { white-space: nowrap; font-size: 1.38rem; }

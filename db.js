@@ -19,14 +19,25 @@ function openDb() {
       };
       req.onsuccess = () => {
         const db = req.result;
-        db.onversionchange = () => db.close();
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        db.onclose = () => { dbPromise = null; }; // iOS can drop the connection while the app is in the background
         resolve(db);
       };
       req.onerror = () => reject(req.error);
       req.onblocked = () => reject(new Error('The app is open in another window. Close it and try again.'));
     });
+    dbPromise.catch(() => { dbPromise = null; }); // so the next try opens it again
   }
   return dbPromise;
+}
+// Run something against the storage. If the connection has gone stale (seen on iPhones after the app has been in the
+// background), open it again and try once more, so a save isn't lost. Every write here can safely be repeated.
+async function use(fn) {
+  try { return await fn(await openDb()); } catch (e) {
+    if (!e || e.name === 'QuotaExceededError' || e.name === 'DataCloneError') throw e;
+    try { const old = await dbPromise; if (old) old.close(); } catch { /* already closed */ }
+    dbPromise = null; return fn(await openDb());
+  }
 }
 
 function done(tx) {
@@ -45,36 +56,29 @@ function result(req) {
 }
 
 export async function getAllEntries() {
-  const db = await openDb();
-  return result(db.transaction('entries').objectStore('entries').getAll());
+  return use((db) => result(db.transaction('entries').objectStore('entries').getAll()));
 }
 
 export async function putEntries(list) {
-  if (!list.length) return;
-  const db = await openDb();
-  const tx = db.transaction('entries', 'readwrite');
-  const store = tx.objectStore('entries');
-  for (const e of list) store.put(e);
-  return done(tx);
+  if (!list.length) return undefined;
+  return use((db) => {
+    const tx = db.transaction('entries', 'readwrite');
+    const store = tx.objectStore('entries');
+    for (const e of list) store.put(e);
+    return done(tx);
+  });
 }
 
 export async function kvGet(key) {
-  const db = await openDb();
-  return result(db.transaction('kv').objectStore('kv').get(key));
+  return use((db) => result(db.transaction('kv').objectStore('kv').get(key)));
 }
 
 export async function kvSet(key, value) {
-  const db = await openDb();
-  const tx = db.transaction('kv', 'readwrite');
-  tx.objectStore('kv').put(value, key);
-  return done(tx);
+  return use((db) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(value, key); return done(tx); });
 }
 
 export async function kvDel(key) {
-  const db = await openDb();
-  const tx = db.transaction('kv', 'readwrite');
-  tx.objectStore('kv').delete(key);
-  return done(tx);
+  return use((db) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(key); return done(tx); });
 }
 
 // Demo only: empty the demo database so it can be filled again with fresh dates. Refuses on a real log.

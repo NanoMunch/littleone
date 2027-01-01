@@ -88,10 +88,19 @@ export class GitHubStore {
 
   async req(method, path, body) {
     const url = `${API}/repos/${this.repo}${path ? '/' + path : ''}`;
+    // A request that never answers (it happens when a phone sleeps part way through) must not leave syncing stuck.
+    const stop = new AbortController(); const timer = setTimeout(() => stop.abort(), body ? 120000 : 45000);
+    try { return await this.send(url, method, body, stop.signal); } catch (e) {
+      if (e instanceof SyncError) throw e;
+      throw new SyncError('offline', "Can't reach GitHub right now. Changes are saved on this phone and will sync when you're back online.");
+    } finally { clearTimeout(timer); }
+  }
+
+  async send(url, method, body, signal) {
     let res;
     try {
       res = await fetch(url, {
-        method,
+        method, signal,
         cache: 'no-store',
         referrerPolicy: 'no-referrer',
         credentials: 'omit',

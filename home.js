@@ -127,7 +127,7 @@ export function reminders(appts, today) {
 export function apptIcs(a, uid, today) {
   if (!a || !YMD.test(a.date || '')) return '';
   const d = (s) => s.replace(/-/g, ''); const t = a.time ? a.time.replace(':', '') + '00' : '';
-  const esc = (v) => String(v).replace(/[\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+  const esc = (v) => String(v).replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
   const endHM = a.time ? (() => { const m = Math.min(1439, mins(a.time) + (a.len || 30)); return `${pad(Math.floor(m / 60))}${pad(m % 60)}00`; })() : '';
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Little One//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:${uid}@littleone`, `DTSTAMP:${d(today)}T000000Z`];
   L.push(t ? `DTSTART:${d(a.date)}T${t}` : `DTSTART;VALUE=DATE:${d(a.date)}`, t ? `DTEND:${d(a.date)}T${endHM}` : `DTEND;VALUE=DATE:${d(addDays(a.date, 1))}`);

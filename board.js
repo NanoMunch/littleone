@@ -2,6 +2,7 @@
 // It is its own area, reached from the switch at the top of Today. Its items are stored and synced apart from the
 // health log (see "family board" in sync.js). The only thing it reads from the log's side is appointments and school places.
 import { kvGet, kvSet, kvDel } from './db.js';
+import { PUBLIC, BREAKS } from './holidays.js';
 import * as Sync from './sync.js';
 import { DEMO } from './demo.js';
 import { cleanAppts, occurrences } from './home.js';
@@ -143,8 +144,6 @@ const dayList = (n, ap) => [...all('school').map((p) => schoolOn(p, n)).filter(B
 
 // ---------------- holiday care: who has each weekday when there's no school, and whether their leave is sorted.
 // Each day is its own item, so both parents can fill in different days at the same time without losing anything.
-const PUBLIC = { '2026-12-25': 'Christmas Day', '2026-12-28': 'Boxing Day holiday', '2027-01-01': "New Year's Day", '2027-01-26': 'Australia Day', '2027-03-08': 'Labour Day', '2027-03-26': 'Good Friday', '2027-03-29': 'Easter Monday', '2027-06-14': "King's Birthday", '2027-11-02': 'Melbourne Cup', '2027-12-27': 'Christmas holiday', '2027-12-28': 'Boxing Day holiday', '2028-01-03': "New Year's Day holiday", '2028-01-26': 'Australia Day' };
-const BREAKS = [['summer26', 'Summer holidays', '2026-12-19', '2027-01-27'], ['autumn27', 'Autumn holidays', '2027-03-26', '2027-04-11'], ['winter27', 'Winter holidays', '2027-06-26', '2027-07-11'], ['spring27', 'Spring holidays', '2027-09-18', '2027-10-03'], ['summer27', 'Summer holidays 2027', '2027-12-18', '2028-01-27']];
 let brk = ''; let picked = new Set(); let just = new Set(); let opening = false; // just: days that have only now changed, so they fill in once
 const LEAVE = { need: 'Need to ask', asked: 'Asked', ok: 'Approved' };
 const here = (w) => w === '?' || !!get(w); // someone who has since been deleted can't be looking after anyone

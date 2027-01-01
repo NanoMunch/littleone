@@ -4,14 +4,16 @@ export const REASONS = { fever: 'Fever', cold: 'Cold or cough', throat: 'Sore th
 const DAY = 86400000;
 export const atMs = (date, hm) => { const [y, m, d] = String(date).split('-').map(Number); const [h, mi] = String(hm || '12:00').split(':').map(Number); return new Date(y, m - 1, d, h || 0, mi || 0).getTime(); };
 export const doseMs = (d) => atMs(d.date, d.takenAt || d.slot);
-// plan: { gapH, max24 }; doses: this plan's dose entries. Returns null if none given in the last 24 hours.
+// plan: { gapH, max24 }; doses: this plan's dose entries. Returns null if none given in the last 24 hours, or longer if the gap
+// the parents set is longer. known: a gap is set, so "can be given now" means something; without one the app can't say.
+export const SOON = 15 * 60000; // phones' clocks and a rounded time can put a dose a few minutes ahead
 export function prnStatus(plan, doses, now) {
-  const given = doses.filter((d) => d && !d.deleted && d.status !== 'missed').map(doseMs).filter((t) => t <= now && now - t < DAY).sort((a, b) => a - b);
-  if (!given.length) return null;
-  const last = given[given.length - 1]; let next = 0; let reason = '';
+  const all = doses.filter((d) => d && !d.deleted && d.status !== 'missed').map(doseMs).filter((t) => t <= now + SOON && now - t < Math.max(DAY, (plan.gapH || 0) * 3600000)).sort((a, b) => a - b);
+  if (!all.length) return null;
+  const given = all.filter((t) => now - t < DAY); const last = all[all.length - 1]; let next = 0; let reason = '';
   if (plan.gapH > 0) { next = last + plan.gapH * 3600000; reason = 'gap'; }
   if (plan.max24 > 0 && given.length >= plan.max24) { const n2 = given[given.length - plan.max24] + DAY; if (n2 > next) { next = n2; reason = 'max'; } }
-  return { last, count: given.length, next, canNow: !next || now >= next, reason, max24: plan.max24 || 0 };
+  return { last, count: given.length, next, canNow: !next || now >= next, known: plan.gapH > 0, reason, max24: plan.max24 || 0 };
 }
 const tempNum = (v) => { const n = parseFloat(String(v || '').replace(',', '.')); return n >= 33 && n <= 43 ? Math.round(n * 10) / 10 : null; };
 // Temperatures from quick readings (cat 'temp') and from health log entries that include a temperature.

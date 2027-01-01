@@ -583,7 +583,7 @@ async function view(d) {
   const type = ['application/pdf', 'image/jpeg', 'image/png', 'text/plain'].includes(d.type) ? d.type : 'application/octet-stream';
   const blob = new Blob([f.bytes], { type }); viewUrl = URL.createObjectURL(blob);
   const name = `${d.title.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'document'}.${d.ext || 'bin'}`; const img = /^image/.test(type);
-  H.openSheet(d.title, `${img ? `<img class="b-img" src="${viewUrl}" alt="${esc(d.title)}">` : ''}${type === 'application/pdf' ? `<div class="actions"><a class="btn primary block" href="${viewUrl}" target="_blank" rel="noopener">Open the PDF</a></div>` : ''}<button type="button" class="btn ghost block mt10" data-f="share">Share or save a copy</button><p class="hint">A copy you save or send is no longer locked.</p>`, { full: img, onMount: (b) => { b.onclick = (ev) => { if (ev.target.closest('[data-f="share"]')) H.shareFile(blob, name, type); }; } });
+  H.openSheet(d.title, `${img ? `<img class="b-img" src="${viewUrl}" alt="${esc(d.title)}">` : ''}${type === 'application/pdf' && !H.pdfHow() ? `<div class="actions"><a class="btn primary block" href="${viewUrl}" target="_blank" rel="noopener">Open the PDF</a></div>` : ''}<button type="button" class="btn ghost block mt10" data-f="share">Share or save a copy</button>${type === 'application/pdf' && H.pdfHow() ? `<p class="hint">${H.pdfHow()}</p>` : ''}<p class="hint">A copy you save or send is no longer locked.</p>`, { full: img, onMount: (b) => { b.onclick = (ev) => { if (ev.target.closest('[data-f="share"]')) H.shareFile(blob, name, type); }; } });
 }
 function ics(e) {
   const x = (v) => String(v).replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n'); const d = (v) => v.replace(/-/g, ''); const T = (t) => `T${t.replace(':', '')}00`;
@@ -673,6 +673,7 @@ export async function sync(cfg) {
   checked = true; if (!trouble) okAt = now(); draw(); if (trouble) throw trouble;
 }
 export const redraw = () => { if (H) draw(); };
+export const busy = () => picked.size > 0; // part way through choosing days
 export async function resetSync() { await kvDel('boardSync'); checked = false; up = all('doc').map((d) => d.id); await persist(); }
 export async function init(hooks) {
   H = hooks; (await kvGet('board') || []).forEach((x) => { const c = cleanItem(x); if (c) items.set(c.id, c); });

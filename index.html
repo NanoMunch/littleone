@@ -81,7 +81,7 @@
       <button type="button" data-area="journal" aria-pressed="true">Journal</button>
       <button type="button" data-area="board" aria-pressed="false">Family board<i id="b-dot" hidden></i></button>
     </div>
-    <section id="board" aria-label="Family board"><div id="b-top"></div><div id="b-body"></div></section>
+    <section id="board" aria-label="Family board"><div class="update-slot"></div><div id="b-top"></div><div id="b-body"></div></section>
     <nav class="tabbar" id="b-tabs" aria-label="Family board sections" hidden><div class="tabbar-inner" role="tablist">
       <button type="button" role="tab" data-btab="dates" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>Dates</button>
       <button type="button" role="tab" data-btab="todo" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 2 2 3-4M4 16l2 2 3-4M13 7h7M13 16h7"/></svg>To do</button>
@@ -92,7 +92,7 @@
     <div class="ptr" id="ptr" aria-hidden="true">Pull to refresh</div>
     <div id="day-ribbon"></div>
     <main>
-      <div id="update-banner-slot"></div>
+      <div class="update-slot" id="update-banner-slot"></div>
       <div class="tab-panel active" id="tab-today" role="tabpanel" aria-label="Today">
         <div id="sick-strip"></div>
         <div id="simple-card"></div>

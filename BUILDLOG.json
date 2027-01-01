@@ -1,5 +1,5 @@
 {
-  "version": "1.52.2",
+  "version": "1.53.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -316,6 +316,10 @@
     {
       "date": "2026-12-30",
       "notes": "1.52.2 Full-screen pages can be closed again. In the Daylight look, the title and close button on Rate recent days, Settings, appointments and other full-screen pages sat under the phone's clock and battery, where taps don't reach."
+    },
+    {
+      "date": "2027-01-01",
+      "notes": "1.53.0 New versions now load by themselves when you open the app, and the Update bar shows on the Family board too. Every screen was checked for a way out: Back to Today stays in view on long log forms, and so does Back in Settings. On iPhone, PDFs open through the share menu, because opening one directly could fill the screen with no way back. Settings, Privacy, version and updates has a button to check for a new version."
     }
   ]
 }

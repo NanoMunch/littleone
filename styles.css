@@ -408,7 +408,7 @@ details.howto li { margin-bottom: 6px; }
   display: flex; align-items: center; gap: 14px; transition: transform .25s ease, opacity .25s ease; max-width: 480px;
 }
 .toast.show { transform: none; opacity: 1; pointer-events: auto; }
-#sheet-wrap.open ~ .toast { bottom: auto; top: calc(var(--safe-t) + 10px); }
+#sheet-wrap.open ~ .toast { bottom: auto; top: calc(var(--safe-t) + 10px); left: 12px; right: 64px; } /* never over the close button */
 html[data-view="log"] .toast { bottom: calc(76px + var(--safe-b)); }
 .toast button { border: 0; background: none; color: var(--blush); font-weight: 600; padding: 4px 0; }
 html[data-mode="dark"] .toast button { color: var(--terracotta-ink); }
@@ -641,7 +641,7 @@ a.btn { text-decoration: none; }
 .act-prog .bar { display: block; }
 .bar .fill.over { background: var(--lavender); }
 .scr-note { margin-top: 10px; }
-.ptr { position: fixed; top: 8px; left: 50%; transform: translate(-50%, -60px); z-index: 40; background: var(--deep); color: var(--cream); padding: 6px 14px; border-radius: 999px; font-size: .85rem; opacity: 0; transition: transform .15s, opacity .15s; pointer-events: none; }
+.ptr { position: fixed; top: calc(var(--safe-t) + 8px); left: 50%; transform: translate(-50%, calc(-60px - var(--safe-t))); z-index: 40; background: var(--deep); color: var(--cream); padding: 6px 14px; border-radius: 999px; font-size: .85rem; opacity: 0; transition: transform .15s, opacity .15s; pointer-events: none; }
 .ptr.show { transform: translate(-50%, 0); opacity: .95; }
 .ptr.ready { background: var(--terracotta); }
 #refresh-btn.spin svg { animation: spin .8s linear infinite; }
@@ -953,7 +953,7 @@ html.ds-lg .tiles-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } html.
 /* ---------- guided tour ---------- */
 .tour { position: fixed; inset: 0; z-index: 200; }
 .tour-ring { position: fixed; left: var(--x); top: var(--y); width: var(--w); height: var(--h); border-radius: 16px; box-shadow: 0 0 0 9999px rgba(10, 10, 20, .58); outline: 3px solid #fff; transition: all .25s ease; pointer-events: none; }
-.tour-tip { position: fixed; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; top: var(--ty); background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
+.tour-tip { position: fixed; left: 16px; right: 16px; max-width: 420px; margin: 0 auto; top: max(var(--ty), calc(var(--safe-t) + 8px)); background: var(--card); color: var(--ink); border-radius: 18px; padding: 14px 16px 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
 .tour-n { font-size: .74rem; color: var(--muted); font-weight: 600; }
 .tour-h { margin: 2px 0 4px; font-size: 1.05rem; }
 .tour-p { margin: 0; font-size: .9rem; line-height: 1.45; color: var(--ink); }
@@ -1370,3 +1370,12 @@ html[data-mode="dark"]:not([data-skin="slick"]) .q-opt.first small { color: var(
 .banner { margin: 12px 16px 0; } @media (min-width: 672px) { .banner { max-width: 608px; margin: 12px auto 0; } }
 .hint > .chip { display: flex; width: fit-content; margin-top: 12px; color: var(--ink); }
 .tiles .tile[data-tile="meds"] > span:last-child { -webkit-line-clamp: 3; font-size: .93em; }
+
+/* ---------- A way out that stays on screen ---------- */
+/* Back on the full log form and on a Settings page stays put while the page scrolls. On the log form the bottom bar is hidden,
+   so without this there was no way out part way down. It lets go while typing, when room is short. */
+.back-btn { min-height: 44px; }
+html[data-view="log"] #log-back, .set-page > .back-btn { position: sticky; z-index: 6; display: block; text-align: left; background: var(--bg); width: calc(100% + 32px); margin: -16px -16px 6px; padding: 12px 16px 10px; }
+html[data-view="log"] #log-back { top: var(--top-h, 0px); }
+.set-page > .back-btn { top: -16px; } /* the sheet's own padding counts, so this takes it back */
+html.typing[data-view="log"] #log-back { position: static; }

@@ -1,6 +1,6 @@
 // Offline support: keeps the app's own files on the phone. It never stores or touches log data,
 // and never caches anything from other sites (requests to GitHub always go straight to the network).
-const VERSION = 'littleone-1.52.2';
+const VERSION = 'littleone-1.53.0';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'db.js', 'sync.js', 'pdf.js', 'products.js', 'nutrients.js', 'growth.js', 'growthdata.js', 'moves.js', 'me.js', 'meds.js', 'meds-info.js', 'moments.js', 'home.js', 'daylog.js', 'icons.js', 'sick.js', 'food.js', 'iron.js', 'ribbon.js', 'board.js', 'board.css', 'demo.js', 'demoseed.js', 'tour.js', 'BUILDLOG.json', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png',
@@ -9,8 +9,10 @@ const FILES = [
   'vendor/jspdf.umd.min.js',
 ];
 
+// A new version takes over as soon as it's downloaded, so the next time the app opens it's the new one. The open app decides
+// when to reload itself (see registerSW in app.js).
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,7 +23,14 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-self.addEventListener('message', (event) => { if (event.data === 'skipWaiting') self.skipWaiting(); });
+// Versions before 1.53.0 ask for this when Update is tapped, then wait for the change. By then this version is already in
+// charge, so reload that page for them.
+self.addEventListener('message', (event) => {
+  if (event.data !== 'skipWaiting') return;
+  const c = event.source;
+  if (self.registration.active && self.registration.active.state === 'activated' && !self.registration.waiting && c && c.navigate) event.waitUntil(c.navigate(c.url).catch(() => {}));
+  else self.skipWaiting();
+});
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

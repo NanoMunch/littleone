@@ -232,3 +232,9 @@ html[data-area="board"][data-skin][data-mode] #app .lo-switch button { border: 0
   .b-strip.just i { animation: b-hop .45s cubic-bezier(.3, .7, .4, 1) both; } @keyframes b-hop { 45% { transform: translateY(-7px); } }
   .b-strip.just i:nth-child(5n + 2) { animation-delay: .04s; } .b-strip.just i:nth-child(5n + 3) { animation-delay: .08s; } .b-strip.just i:nth-child(5n + 4) { animation-delay: .12s; } .b-strip.just i:nth-child(5n + 5) { animation-delay: .16s; }
 }
+
+/* ==== 1.53.0: the Update bar shows here too, on the dark strip above the calendar */
+#board > .update-slot:has(.banner) { position: relative; display: flow-root; padding-bottom: 12px; background: var(--head-bg); }
+#board > .update-slot:has(.banner)::after { content: ""; position: absolute; inset: 100% 0 auto; height: 34px; background: var(--head-bg); z-index: -1; }
+#board > .update-slot .banner { margin: 0 16px; border-radius: 8px; } @media (min-width: 672px) { #board > .update-slot .banner { margin: 0 auto; } }
+#board > .update-slot .banner button { min-height: 44px; }

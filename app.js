@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.52.2';
+export const APP_VERSION = '1.53.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1152,9 +1152,16 @@ async function openUpdates() {
   let log = null; try { const r = await fetch('BUILDLOG.json', { cache: 'no-cache' }); log = await r.json(); } catch { /* offline */ }
   const list = log && Array.isArray(log.changelog) ? log.changelog.slice().reverse() : [];
   const b = $('#sheet-body'); if (!b) return;
-  if (!list.length) { b.innerHTML = '<p class="hint">The list of updates isn\'t available right now. It will show next time you are online.</p>'; return; }
+  const top = `<p>This phone has version <b>${APP_VERSION}</b>.</p><button type="button" class="btn ghost block" data-upd="check">Check for a new version</button><p class="hint" data-upd-msg aria-live="polite">New versions load by themselves when you open the app.</p>`;
+  b.onclick = async (ev) => {
+    const c = ev.target.closest('[data-upd="check"]'); if (!c) return; const say = (t) => { const m = $('[data-upd-msg]', b); if (m) m.textContent = t; };
+    setBusy(c, true, 'Checking…'); const r = await checkForUpdate();
+    if (r === 'new') { say('Found a new version. Loading it now…'); for (let i = 0; i < 40 && !updateReady; i++) await new Promise((ok) => { setTimeout(ok, 500); }); if (updateReady) { loadNewVersion(); return; } }
+    setBusy(c, false); say(r === 'same' ? 'You have the latest version.' : r === 'new' ? "It's still downloading. It will load next time you open the app." : "Couldn't check. Try again when you're online.");
+  };
+  if (!list.length) { b.innerHTML = `${top}<p class="hint">The list of updates isn't available right now. It will show next time you are online.</p>`; return; }
   const draw = (q) => { const ql = q.toLowerCase(); $('#upd-list', b).innerHTML = list.filter((x) => !ql || String(x.notes).toLowerCase().includes(ql)).map((x) => { const m = String(x.notes).match(/^(\d+\.\d+\.\d+)\s*(.*)$/s); return `<details class="upd"><summary><b>${esc(m ? m[1] : '')}</b> <small>${esc(x.date ? fmtDayLong(x.date) : '')}</small><span>${esc((m ? m[2] : x.notes).split('. ')[0].replace(/^(.{86}\S*)\s.*$/s, '$1…'))}</span></summary><p>${esc(m ? m[2] : x.notes)}</p></details>`; }).join('') || '<p class="hint">Nothing matches.</p>'; };
-  b.innerHTML = `<input class="input" id="upd-q" type="search" placeholder="Search updates, e.g. tiles" autocomplete="off"><div id="upd-list" class="mt10"></div>`;
+  b.innerHTML = `${top}<input class="input mt10" id="upd-q" type="search" placeholder="Search updates, e.g. tiles" autocomplete="off"><div id="upd-list" class="mt10"></div>`;
   draw(''); $('#upd-q', b).oninput = (e) => draw(e.target.value);
 }
 async function whatsNewNote() {
@@ -4579,7 +4586,7 @@ function renderPdfReady() {
   if (S.pdfUrl) URL.revokeObjectURL(S.pdfUrl);
   S.pdfUrl = URL.createObjectURL(S.lastPdf.blob);
   box.innerHTML = `<div class="notice ok mt12 mb0"><b>Your PDF is ready</b> (${S.lastPdf.pages} page${S.lastPdf.pages > 1 ? 's' : ''}).</div>
-    <div class="btn-row mt10"><button type="button" class="btn dark" data-act="share-pdf">Share or save</button><a class="btn ghost" href="${S.pdfUrl}" download="${esc(S.lastPdf.name)}" target="_blank" rel="noopener">Open</a></div>`;
+    <div class="btn-row mt10"><button type="button" class="btn dark" data-act="share-pdf">Share or save</button>${iosApp() ? '' : `<a class="btn ghost" href="${S.pdfUrl}" download="${esc(S.lastPdf.name)}" target="_blank" rel="noopener">Open</a>`}</div>${iosApp() ? `<p class="hint">${PDF_HOW}</p>` : ''}`;
 }
 
 function describeSet(set, all, labelOf, allText) {
@@ -4703,11 +4710,16 @@ async function copyText() {
   toast("Couldn't copy on this device");
 }
 
+// In the iPhone Home Screen app a PDF opened or downloaded from the page can take over the whole screen with no Done or Back
+// button (webkit.org bugs 236943 and 290847), so there PDFs only ever go through the share menu, which can always be closed.
+const iosApp = () => navigator.standalone === true;
+const PDF_HOW = 'To read it on this iPhone, choose Books, or Save to Files and open it there.';
 async function shareFile(blob, name, type) {
   const file = new File([blob], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
   }
+  if (type === 'application/pdf' && iosApp()) { toast("The share menu didn't open. Tap it again."); return false; }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
   document.body.appendChild(a); a.click(); a.remove();
@@ -6115,27 +6127,41 @@ async function openHelperSettings() {
   });
 }
 
-// ---------------------------------------------------------------- update banner (service worker)
-let updateRequested = false;
-let swReg = null;
+// ---------------------------------------------------------------- new versions (service worker)
+// A new version downloads in the background and then loads by itself, but only when nothing is open, half typed or being
+// picked: as the app opens, or when you come back to it. Otherwise a bar offers it, on both Today and the Family board.
+let swReg = null; let updateReady = false; let touched = false;
+const canQuietlyReload = () => !$('#sheet-wrap').classList.contains('open') && !$('.tour') && S.tab !== 'log' && S.tab !== 'export' && !Board.busy()
+  && !$$('main input, main textarea, #board input, #board textarea').some((e) => e.offsetParent && !/^(checkbox|radio|button)$/.test(e.type) && e.value !== e.defaultValue);
+function loadNewVersion() { try { sessionStorage.setItem('lo-up', String(Date.now())); } catch { /* ignore */ } location.reload(); }
+function justReloaded() { try { return Date.now() - (+sessionStorage.getItem('lo-up') || 0) < 20000; } catch { return true; } } // never reload in a loop
+function settleUpdate() {
+  if (!updateReady) return;
+  if (!touched && !justReloaded() && canQuietlyReload()) { if (syncing) setTimeout(settleUpdate, 1500); else loadNewVersion(); return; }
+  $$('.update-slot').forEach((slot) => {
+    slot.innerHTML = '<div class="banner"><span>A new version of Little One is ready.</span><button type="button">Update</button></div>';
+    $('button', slot).onclick = loadNewVersion;
+  });
+}
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('sw.js').then((reg) => {
+  const sw = navigator.serviceWorker; let had = !!sw.controller;
+  const ready = () => { if (had && !updateReady) { updateReady = true; settleUpdate(); } had = true; };
+  ['pointerdown', 'keydown', 'input'].forEach((t) => document.addEventListener(t, () => { touched = true; }, { capture: true, passive: true }));
+  sw.addEventListener('controllerchange', ready);
+  sw.register('sw.js').then((reg) => {
     swReg = reg;
-    const offer = (w) => {
-      if (!w || !navigator.serviceWorker.controller) return;
-      const slot = $('#update-banner-slot');
-      slot.innerHTML = '<div class="banner"><span>A new version of Little One is ready.</span><button type="button">Update</button></div>';
-      $('button', slot).onclick = () => { updateRequested = true; w.postMessage('skipWaiting'); };
-    };
-    if (reg.waiting) offer(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      touched = false; if (updateReady) settleUpdate(); else reg.update().catch(() => {});
     });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch((e) => console.warn('sw', e));
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updateRequested) location.reload(); });
+}
+// Look for a new version now. Resolves to 'new' (it will load by itself), 'same' or 'offline'.
+async function checkForUpdate() {
+  if (updateReady) return 'new'; if (!swReg) return 'offline';
+  try { await swReg.update(); } catch { return 'offline'; }
+  return swReg.installing || swReg.waiting || updateReady ? 'new' : 'same';
 }
 
 // ---------------------------------------------------------------- refresh
@@ -6145,12 +6171,11 @@ async function refreshApp() {
   if (refreshing) return; refreshing = true;
   const btn = $('#refresh-btn'); if (btn) btn.classList.add('spin');
   try {
-    let update = false;
-    if (swReg) { try { await swReg.update(); update = !!(swReg.waiting || swReg.installing); } catch (e) { /* offline */ } }
+    const update = (await checkForUpdate()) === 'new';
     let synced = false;
     if (syncOn()) synced = !!(await runSync());
     refreshFormClock(); renderDependent();
-    if (update) toast('A new version is ready. Tap Update at the top of the Log tab.');
+    if (update) { toast('Getting the new version…'); touched = false; settleUpdate(); }
     else toast(syncOn() ? (synced ? 'Refreshed and synced' : 'Refreshed. Sync didn\'t finish, check your connection.') : 'Refreshed');
   } finally { refreshing = false; if (btn) btn.classList.remove('spin'); }
 }
@@ -6218,6 +6243,7 @@ async function init() {
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && $('#sheet-wrap').classList.contains('open')) closeSheet(); });
   $$('.tabbar [data-tab]').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   watchTyping();
+  const tb = $('.topbar'); if (tb && window.ResizeObserver) new ResizeObserver(() => { if (tb.offsetHeight) document.documentElement.style.setProperty('--top-h', `${tb.offsetHeight}px`); }).observe(tb);
   const ex = $('#open-export'); if (ex) ex.onclick = () => switchTab('export');
   $('#open-settings').onclick = openSettings;
   $('#fb-fab').onclick = openFeedback;
@@ -6239,7 +6265,7 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
-  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, openAppt: (id) => openApptSheet(id), look: applyDisplay });
+  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, pdfHow: () => (iosApp() ? PDF_HOW : ''), openAppt: (id) => openApptSheet(id), look: applyDisplay });
   const setupWasDone = !!(await kvGet('setupDone')); settleSkin();
   if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');

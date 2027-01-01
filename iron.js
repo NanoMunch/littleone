@@ -12,6 +12,7 @@
 //   (3.0 mg per 2 biscuits, 31 g). Amounts below are for a small child's serve and are rough by design.
 // - Sausage and ham (checked 1 January 2027): Canberra Health Services, "Tuckatalk: children and iron" (cooked pork or beef
 //   sausage 1.3-1.6 mg per 100 g, leg ham 0.6 mg per 100 g); Australian Institute of Sport (2 thin beef sausages 1.5 mg).
+// - Tip Top The One Wholemeal (checked 2 January 2027): label lists iron 4.4 mg per serve of 2 slices, 74 g (tiptop.com.au).
 // - Iron medicine and milk: give at least two hours apart (WA Health); give with vitamin C, e.g. orange juice (RCH).
 import { LIMITS, entryNutrients, toUnit, doseShare } from './nutrients.js';
 import { activeOn, slotsFor, isPrn, pairDoses } from './meds.js';
@@ -30,6 +31,7 @@ export const IRON_FOOD = {
   fcereal: { mg: 2.8, serve: '30 g, like 2 Weet-Bix' },
   legumes: { mg: 1.7, serve: '½ cup cooked' },
   eggs: { mg: 1, serve: '1 large egg' },
+  tiptop: { mg: 2.2, serve: '1 slice, 37 g, from the label (The One)' },
   cereal: { mg: 1.1, serve: '30 g oats or plain cereal' },
   greens: { mg: 0.8, serve: '½ cup' },
   sausage: { mg: 0.8, serve: '1 thin sausage, about 60 g. Count a thick one as 2' },

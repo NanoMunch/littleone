@@ -6,8 +6,15 @@ export const GROUPS = { grains: 'Grains', veg: 'Vegetables', fruit: 'Fruit', dai
 export const NUTS = { iron: 'Iron', calcium: 'Calcium', protein: 'Protein', fibre: 'Fibre' };
 // tiers: 2 good source, 1 some
 export const FOODS = {
-  eggs: { name: 'Eggs', group: 'protein', t: { protein: 2, iron: 1 } },
-  bread: { name: 'Bread or toast', group: 'grains', t: { fibre: 1, protein: 1 } },
+  eggs: { name: 'Eggs', group: 'protein', unit: ['egg', 'eggs'], t: { protein: 2, iron: 1 } },
+  bread: { name: 'Bread or toast', group: 'grains', unit: ['slice', 'slices'], t: { fibre: 1, protein: 1 } },
+  // Tip Top The One Wholemeal Sandwich, 700 g. Values are for ONE slice (37 g): half the label's serve of 2 slices (74 g). The
+  // vitamins and minerals, iron 4.4 mg a serve among them, are from tiptop.com.au (checked 2 January 2027).
+  tiptop: { name: 'Tip Top wholemeal', group: 'grains', unit: ['slice', 'slices'], t: { iron: 2, fibre: 2, protein: 1 }, per: [
+    { name: 'Energy', amount: '364.5 kJ' }, { name: 'Protein', amount: '4.2 g' }, { name: 'Fat', amount: '1.4 g' }, { name: 'Saturated fat', amount: '0.25 g' },
+    { name: 'Carbohydrate', amount: '13.1 g' }, { name: 'Sugars', amount: '0.8 g' }, { name: 'Fibre', amount: '3.05 g' }, { name: 'Sodium', amount: '132 mg' },
+    { name: 'Thiamin', amount: '0.15 mg' }, { name: 'Niacin', amount: '1.3 mg' }, { name: 'Vitamin B6', amount: '0.2 mg' }, { name: 'Vitamin E', amount: '1.85 mg' },
+    { name: 'Iron', amount: '2.2 mg' }, { name: 'Zinc', amount: '1.35 mg' }] },
   cereal: { name: 'Cereal or porridge', group: 'grains', t: { iron: 2, fibre: 2 } },
   fcereal: { name: 'Fortified cereal', group: 'grains', t: { iron: 2, fibre: 1 } },
   yoghurt: { name: 'Yoghurt', group: 'dairy', t: { calcium: 2, protein: 1 } },
@@ -20,14 +27,14 @@ export const FOODS = {
   redmeat: { name: 'Red meat', group: 'protein', t: { iron: 2, protein: 2 } },
   chicken: { name: 'Chicken', group: 'protein', t: { protein: 2, iron: 1 } },
   fish: { name: 'Fish', group: 'protein', t: { protein: 2, iron: 1 } },
-  sausage: { name: 'Sausage', group: 'protein', t: { iron: 1, protein: 2 } },
+  sausage: { name: 'Sausage', group: 'protein', unit: ['sausage', 'sausages'], t: { iron: 1, protein: 2 } },
   ham: { name: 'Ham', group: 'protein', t: { protein: 2 } },
   pasta: { name: 'Pasta or rice', group: 'grains', t: { protein: 1 } },
   legumes: { name: 'Beans or lentils', group: 'protein', t: { iron: 1, fibre: 2, protein: 1 } },
   nuts: { name: 'Nuts, seeds or spreads', group: 'protein', t: { iron: 1, protein: 1, fibre: 1 } },
   snack: { name: 'Snack food', group: 'other', t: {} },
   // Coles Pikelets. The pack's serve is 50 g (2 pikelets), so these are for ONE pikelet (about 25 g): half the pack's per-serve values.
-  pikelet: { name: 'Pikelet (Coles)', group: 'grains', t: { protein: 1 }, per: [
+  pikelet: { name: 'Pikelet (Coles)', group: 'grains', unit: ['pikelet', 'pikelets'], t: { protein: 1 }, per: [
     { name: 'Energy', amount: '231 kJ' }, { name: 'Protein', amount: '1.8 g' }, { name: 'Fat', amount: '1.1 g' }, { name: 'Carbohydrate', amount: '8.9 g' },
     { name: 'Sugars', amount: '3.6 g' }, { name: 'Fibre', amount: '1.3 g' }, { name: 'Sodium', amount: '88 mg' }] },
   // Calbee Harvest Snaps, Original. Values per 20 g serve, from the pack's nutrition panel. No iron is listed on the label.
@@ -50,10 +57,22 @@ export function cleanFoodCfg(c) {
   return { mode, foods, updatedAt: +c.updatedAt || 0 };
 }
 export const allFoods = (cfg) => ({ ...FOODS, ...Object.fromEntries(Object.entries(cfg.foods).filter(([, f]) => !f.removed)) });
+// Including foods taken off the list since, so meals that already used them keep their name, iron and nutrients.
+export const everyFood = (cfg) => ({ ...FOODS, ...cfg.foods });
+// Foods counted one by one (slices, eggs): the shared unit of everything picked, or null. Then the number is what was eaten.
+export const unitOf = (ids, foods) => { const us = ids.map((id) => foods[id] && foods[id].unit); return us.length && us.every((u) => u && u[0] === us[0][0]) ? us[0] : null; };
+// "½", "1½", "2"
+export const halves = (n) => { const w = Math.floor(n); return n - w === 0.5 ? `${w || ''}½` : String(Math.round(n * 100) / 100); };
+// A name for what was eaten when none is typed: "Tip Top wholemeal, ½ slice", "2 × Cheese", "Eggs, Bread or toast".
+export function autoTitle(ids, serves, foods) {
+  const names = ids.map((id) => foods[id] && foods[id].name).filter(Boolean); if (!names.length) return ''; const n = serves > 0 ? serves : 1;
+  const u = names.length === 1 ? unitOf(ids, foods) : null;
+  return u ? `${names[0]}, ${halves(n)} ${n > 1 ? u[1] : u[0]}` : `${n !== 1 && names.length === 1 ? `${halves(n)} × ` : ''}${names.join(', ')}`;
+}
 const PORT = { little: 0.25, half: 0.5, most: 0.8, all: 1 };
 // meals: [{ foods:[ids], portion, serves? }]. Returns groups seen and nutrient tiers (best per nutrient, scaled down for small portions).
 export function daySummary(meals, cfg) {
-  const F = allFoods(cfg); const groups = new Set(); const tiers = {}; const from = {};
+  const F = everyFood(cfg); const groups = new Set(); const tiers = {}; const from = {};
   for (const m of meals) for (const id of m.foods || []) {
     const f = F[id]; if (!f) continue; const p = PORT[m.portion] == null ? 1 : PORT[m.portion];
     if (p >= 0.25) groups.add(f.group);
@@ -64,7 +83,7 @@ export function daySummary(meals, cfg) {
 const num = (s) => { const m = String(s || '').match(/([\d.]+)\s*([a-zµμ]+)?/i); return m ? { v: parseFloat(m[1]), u: (m[2] || '').toLowerCase().replace('μ', 'µ') } : null; };
 // Detailed: totals from foods' per-serve nutrients (times serves times portion) plus supplement contents. Same name and unit add up.
 export function dayTotals(meals, cfg, supplementContents = []) {
-  const F = allFoods(cfg); const tot = new Map();
+  const F = everyFood(cfg); const tot = new Map();
   const add = (name, amt, mult, src) => { const n = num(amt); if (!n || !(n.v > 0)) return; const key = `${name.toLowerCase()}|${n.u}`; const cur = tot.get(key) || { name, unit: n.u, food: 0, supp: 0 }; cur[src] += n.v * mult; tot.set(key, cur); };
   for (const m of meals) for (const id of m.foods || []) { const f = F[id]; if (!f || !f.per) continue; const mult = (PORT[m.portion] == null ? 1 : PORT[m.portion]) * (m.serves > 0 ? m.serves : 1); f.per.forEach((x) => add(x.name, x.amount, mult, 'food')); }
   supplementContents.forEach((x) => add(x.name, x.amount, 1, 'supp'));

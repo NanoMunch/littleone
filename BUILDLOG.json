@@ -1,5 +1,5 @@
 {
-  "version": "1.54.0",
+  "version": "1.54.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -324,6 +324,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.54.0 Fixes from a full check, mostly for medicines. Iron from a supplement on your medicine plan was counted twice; it's now counted once, and past days and reports correct themselves. A double tap on Save no longer deletes an as-needed dose or saves things twice. A dose, temperature or meal from before midnight that's logged after midnight now goes on the right day. An as-needed medicine only says it can be given when you've set the hours apart, and gaps over 24 hours work. Changing the amount given now changes the iron and supplement totals. New: change the time or amount of any dose, fill in doses on past days (Medicines and supplements, Past days), Undo after giving a dose, half amounts under How many, and Sausage and Ham as iron foods. School and care aren't counted as attended on public holidays, or in Victorian school holidays for a school or kinder. Saving and syncing recover better when a phone drops its storage or connection."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.54.1 Tip Top wholemeal bread added, with 2.2 mg of iron a slice from the label. Foods you count, like slices, eggs, sausages and pikelets, now ask how many, in halves, and the number is what was eaten: ½ a slice counts as half a slice. Taking one of your own foods off the list no longer removes its iron from past meals."
     }
   ]
 }

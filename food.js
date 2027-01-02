@@ -17,8 +17,18 @@ export const FOODS = {
     { name: 'Iron', amount: '2.2 mg' }, { name: 'Zinc', amount: '1.35 mg' }] },
   cereal: { name: 'Cereal or porridge', group: 'grains', t: { iron: 2, fibre: 2 } },
   fcereal: { name: 'Fortified cereal', group: 'grains', t: { iron: 2, fibre: 1 } },
+  // Uncle Tobys Cheerios Original (labelled Multigrain or Wholegrain in shops). ONE cup, the label's 30 g serve (checked 2 January 2027, coles.com.au).
+  cheerios: { name: 'Cheerios (original)', group: 'grains', unit: ['cup', 'cups'], t: { iron: 2, calcium: 1, fibre: 1 }, per: [
+    { name: 'Energy', amount: '480 kJ' }, { name: 'Protein', amount: '2.2 g' }, { name: 'Fat', amount: '0.9 g' }, { name: 'Saturated fat', amount: '0.2 g' },
+    { name: 'Carbohydrate', amount: '22.9 g' }, { name: 'Sugars', amount: '4.3 g' }, { name: 'Fibre', amount: '2.4 g' }, { name: 'Sodium', amount: '78 mg' },
+    { name: 'Calcium', amount: '120 mg' }, { name: 'Iron', amount: '3 mg' }] },
   yoghurt: { name: 'Yoghurt', group: 'dairy', t: { calcium: 2, protein: 1 } },
   milk: { name: 'Milk', group: 'dairy', t: { calcium: 2, protein: 1 } },
+  // Dairy Farmers High Protein Full Cream Milk. ONE cup of 250 ml, from the label's per 100 ml (checked 2 January 2027, begafoodservice.com.au).
+  dfmilk: { name: 'Dairy Farmers High Protein milk', group: 'dairy', unit: ['cup', 'cups'], t: { calcium: 2, protein: 2 }, per: [
+    { name: 'Energy', amount: '760 kJ' }, { name: 'Protein', amount: '15 g' }, { name: 'Fat', amount: '8.5 g' }, { name: 'Saturated fat', amount: '6 g' },
+    { name: 'Carbohydrate', amount: '11.25 g' }, { name: 'Sugars', amount: '11.25 g' }, { name: 'Calcium', amount: '430 mg' },
+    { name: 'Riboflavin', amount: '0.425 mg' }, { name: 'Magnesium', amount: '32.5 mg' }] },
   cheese: { name: 'Cheese', group: 'dairy', t: { calcium: 2, protein: 2 } },
   fruit: { name: 'Fruit', group: 'fruit', t: { fibre: 1 } },
   dried: { name: 'Dried fruit', group: 'fruit', t: { iron: 1, fibre: 1 } },

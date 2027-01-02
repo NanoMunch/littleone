@@ -24,12 +24,13 @@ export const IRON_REF = { '1-3': 9, '4-8': 10, '9-13': 8 };
 export const PORTION_SHARE = { little: 0.25, half: 0.5, most: 0.8, all: 1 };
 const IRON_LIM = LIMITS.find((l) => l.key === 'iron');
 const VITC_RE = /vitamin\s*c\b|vit\.?\s*c\b|ascorbic|orange|juice/i;
-const DAIRY_FOODS = ['milk', 'yoghurt', 'cheese'];
+const DAIRY_FOODS = ['milk', 'dfmilk', 'yoghurt', 'cheese'];
 const DAIRY_RE = /\bmilk\b|pediasure|calcium|dairy|yog(?:h)?urt/i;
 
 // Iron per small child's serve (mg). Foods not listed have little iron and count as none.
 export const IRON_FOOD = {
   redmeat: { mg: 1.5, serve: 'Small serve, about 65 g' },
+  cheerios: { mg: 3, serve: '1 cup, 30 g, from the label' },
   fcereal: { mg: 2.8, serve: '30 g, like 2 Weet-Bix' },
   legumes: { mg: 1.7, serve: '½ cup cooked' },
   eggs: { mg: 1, serve: '1 large egg' },

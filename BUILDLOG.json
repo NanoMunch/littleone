@@ -1,5 +1,5 @@
 {
-  "version": "1.63.0",
+  "version": "1.63.1",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -376,6 +376,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.63.0 The holiday care calendar shows the day of the week above each date."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.63.1 Original Cheerios and Dairy Farmers High Protein milk added, counted by the cup or half cup. Cheerios have 3 mg of iron a cup. The milk counts as dairy for the note about milk close to an iron dose."
     }
   ]
 }

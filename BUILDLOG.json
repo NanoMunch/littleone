@@ -1,5 +1,5 @@
 {
-  "version": "1.58.0",
+  "version": "1.59.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -356,6 +356,10 @@
     {
       "date": "2026-12-26",
       "notes": "1.58.0 Notifications for the Family board. Once one parent has set up the relay, each phone can turn them on in one tap, and it tells you when the other parent adds something, changes a day or needs an answer, even with Little One closed. Each message is locked on one phone for the other, so nothing in between can read it. They're off unless you set them up, under Family."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.59.0 Both of you can change the same thing on the Family board at once. If one takes drop-off while the other takes pick-up, or you change two different school days, both are kept. Before, the later one won and the other was lost. School terms, holidays and public holidays now go to the end of 2028."
     }
   ]
 }

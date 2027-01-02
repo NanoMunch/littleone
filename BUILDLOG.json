@@ -1,5 +1,5 @@
 {
-  "version": "1.55.0",
+  "version": "1.56.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -344,6 +344,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.55.0 Outdoor time can be marked as In the pram, for all of it or some of the minutes. It counts toward Outdoors but not toward moving."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.56.0 History now has everything from the day: outdoors, pram walks and active play, screen time, time with people, every medicine dose (given, late or missed), side effects noticed, how they ate overall, how the day felt, and quick taps (one line a day). Tap any of them to change or delete it, on any day."
     }
   ]
 }

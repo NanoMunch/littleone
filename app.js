@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote, pramMins } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.55.0';
+export const APP_VERSION = '1.56.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -44,6 +44,9 @@ export const CATS = [
   { k: 'other', label: 'Other', em: '📝', ph: 'A short description' },
 ];
 export const CAT = Object.fromEntries(CATS.map((c) => [c.k, c]));
+// Things logged outside the Log form. They have their own places to add them, but each is part of the day, so History shows them.
+const HCATS = [{ k: 'activity', label: 'Outdoors & play', em: '🏃' }, { k: 'screen', label: 'Screen time', em: '📺' }, { k: 'with', label: 'People', em: '👪' }, { k: 'day', label: 'The day', em: '📝' }];
+const HCAT = Object.fromEntries(HCATS.map((c) => [c.k, c]));
 export const SOURCES = [
   { k: 'parent', label: 'Parents', em: '👤' },
   { k: 'family', label: 'Family', em: '👪' },
@@ -424,7 +427,7 @@ async function setDayFeel(date, rating) {
   if (mine && mine.rating === rating) e = (mine.tags && mine.tags.length) ? (() => { const x = { ...mine, updatedAt: now }; delete x.rating; return x; })() : { id: mine.id, deleted: true, updatedAt: now, by: S.myName || '' };
   else if (mine) e = { ...mine, rating, updatedAt: now };
   else e = { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, date, tod: 'Evening', cat: 'dayfeel', rating, src: 'parent', srcName: S.myName || 'Me', title: '', notes: '', sev: 0 };
-  S.entries.set(e.id, e); await putEntries([e]); scheduleSync();
+  await saveActivity(e);
 }
 function dayFeelButtons(date) {
   const mine = myDayfeel(date);
@@ -455,11 +458,11 @@ function renderDayCard() {
     if (ev.target.closest('[data-act="feel-catchup"]')) openFeelCatchup();
   };
 }
-function openFeelCatchup() {
-  const days = []; for (let i = 0; i < 21; i++) days.push(addDays(today(), -i));
-  openSheet('Rate recent days', `<p class="hint intro">Look back over the last few weeks and tap how each day felt. Even a rough guess helps the sleep comparison in Insights. Skip any you can't remember.</p>
+function openFeelCatchup(only) {
+  const days = []; if (only) days.push(only); else for (let i = 0; i < 21; i++) days.push(addDays(today(), -i));
+  openSheet(only ? 'How did the day feel?' : 'Rate recent days', only ? `<div class="feel-day" data-day="${only}"><div class="feel-date">${esc(fmtDayLong(only))}</div><div class="feel-row">${dayFeelButtons(only)}</div></div><p class="hint">Tap the same one again to clear it.</p>` : `<p class="hint intro">Look back over the last few weeks and tap how each day felt. Even a rough guess helps the sleep comparison in Insights. Skip any you can't remember.</p>
     ${days.map((d) => `<div class="feel-day" data-day="${d}"><div class="feel-date">${esc(fmtDayShort(d))}</div><div class="feel-row">${dayFeelButtons(d)}</div></div>`).join('')}`, {
-    full: true,
+    full: !only,
     onMount: (b) => {
       b.onclick = async (ev) => {
         const f = ev.target.closest('[data-feel]'); if (!f) return;
@@ -483,10 +486,11 @@ function whoChoices() {
   peopleList(false).forEach(([, x]) => add(x.role, x.name));
   return out;
 }
+let histTimer = null;
 async function saveActivity(e) {
   const prev = S.entries.get(e.id); S.entries.set(e.id, e);
   try { await putEntries([e]); } catch (err) { if (prev) S.entries.set(e.id, prev); else S.entries.delete(e.id); toast(`Couldn't save on this phone: ${err.message || err}. Try again.`); throw err; }
-  scheduleSync();
+  scheduleSync(); if (S.tab === 'history') { clearTimeout(histTimer); histTimer = setTimeout(() => { if (S.tab === 'history') renderHistory(); }, 30); }
 }
 function newActivity(f) {
   const now = Date.now();
@@ -3721,7 +3725,55 @@ function eatAsEntries() {
   }
   return out;
 }
+function moreAsEntries() {
+  const out = []; const taps = new Map(); const plans = medPlans(); const helper = isHelper();
+  const mins = (m) => (m ? minText(m) : '');
+  // No clock time given (a quick +30, say): place it where it was added that day, without claiming that's when it happened.
+  const part = (e) => { const d = new Date(e.createdAt || 0); return e.createdAt && ymd(d) === e.date ? todOf(hmFromMs(e.createdAt)) : ''; };
+  const push = (e, cat, title, notes, time = e.time || '') => out.push({ id: `mx:${e.id}`, cat, date: e.date, time, tod: time ? todOf(time) : part(e), title, notes: notes.filter(Boolean).join(' · '), sev: 0, src: e.src || 'parent', srcName: e.srcName || '', by: e.by || '', createdAt: e.createdAt || 0, updatedAt: e.updatedAt || 0, _mx: 1 });
+  for (const e of S.entries.values()) {
+    if (!e || e.deleted || !e.date) continue; const to = e.time && e.end ? `Until ${fmtTime(e.end)}` : '';
+    if (e.cat === 'with') { const c = cleanWith(e); if (c) push(e, 'with', `${WITH_KINDS[c.kind]}: ${c.who}`, [mins(c.mins), to, c.note]); continue; }
+    if (helper) continue;
+    if (e.cat === 'activity' && ACT_KINDS[e.kind]) { const pr = pramMins(e); push(e, 'activity', `${ACT_KINDS[e.kind].label}${e.mins ? `, ${mins(e.mins)}` : ''}`, [pr ? (pr < e.mins ? `${mins(pr)} in the pram` : 'In the pram') : '', to]); }
+    else if (e.cat === 'screen' && SCR_KINDS[e.kind]) push(e, 'screen', `${SCR_KINDS[e.kind].label}${e.mins ? `, ${mins(e.mins)}` : ''}`, [to]);
+    else if (e.cat === 'meddose') {
+      const p = plans[e.planId]; if (p && isPrn(p) && e.status !== 'missed') continue; // already listed with the sick-day entries
+      const log = S.entries.get(`${e.id}l`); if (log && !log.deleted) continue; // already listed as a supplement
+      push(e, 'medication', `${e.backupName || (p ? p.name : 'Medicine')} ${e.status === 'missed' ? 'missed' : e.status === 'late' ? 'given late' : 'given'}${e.amount ? ` · ${e.amount}` : ''}`, [], e.takenAt || e.slot || '');
+    } else if (e.cat === 'sidefx' && Array.isArray(e.effects)) push(e, 'health', `Noticed: ${e.effects.map(labelOfEffect).join(', ')}`, [e.planName, e.notes]);
+    else if (e.cat === 'eat' && e.kind === 'level' && EAT_LEVELS[e.level]) push(e, 'eating', `Ate overall: ${typeof EAT_LEVELS[e.level] === 'string' ? EAT_LEVELS[e.level] : EAT_LEVELS[e.level].label}`, [], '');
+    else if (e.cat === 'dayfeel' && (e.rating || (e.tags || []).length)) { const f = DAYFEEL.find((x) => x[0] === e.rating); push(e, 'day', f ? `Day felt: ${f[2]}` : 'About the day', (e.tags || []).filter((t) => TAG[t]).map((t) => TAG[t].label), ''); }
+    else if (e.cat === 'tally' && TALLY[e.kind]) { const k = `${e.date}|${e.kind}`; if (!taps.has(k)) taps.set(k, []); taps.get(k).push(e); }
+  }
+  // Quick taps: one line a day for each kind, not one for every tap.
+  taps.forEach((list, k) => {
+    list.sort((x, y) => String(x.time || '').localeCompare(String(y.time || ''))); const l = list[list.length - 1]; const [date, kind] = k.split('|');
+    out.push({ id: `tl:${k}`, cat: 'behaviour', date, time: l.time || '', tod: todOf(l.time), title: `${TALLY[kind].label}, ${list.length === 1 ? 'once' : `${list.length} times`}`, notes: list.map((x) => (x.time ? fmtTime(x.time) : '')).filter(Boolean).join(', '), sev: 0, src: 'parent', srcName: '', by: '', createdAt: l.createdAt || 0, updatedAt: 0, _mx: 1 });
+  });
+  return out;
+}
+// Open one of them where it can be changed, or a small page to see it and delete it.
+function openMore(e) {
+  if (e.cat === 'activity') return openActivitySheet(e, e.kind, false);
+  if (e.cat === 'screen') return openScreenSheet(e);
+  if (e.cat === 'with') return openWithSheet(e);
+  if (e.cat === 'meddose') return e.status === 'missed' ? openDoseDay(e.date) : openDoseEdit(e, true);
+  if (e.cat === 'dayfeel') return openFeelCatchup(e.date);
+  const x = moreAsEntries().find((m) => m.id === `mx:${e.id}`); if (!x) return undefined;
+  return openSheet('Entry', `<h3>${esc(x.title)}</h3><p class="hint">${esc([fmtDayLong(x.date), x.time ? fmtTime(x.time) : '', x.notes].filter(Boolean).join(' · '))}</p><button type="button" class="btn ghost block" data-mxdel>Delete</button>`, { onMount: (b) => {
+    b.onclick = async (ev) => { const d = ev.target.closest('[data-mxdel]'); if (!d) return; if (!d.dataset.sure) { d.dataset.sure = '1'; d.textContent = 'Tap again to delete'; return; } await deleteActivity(e); closeSheet(); renderDependent(); toast('Deleted'); };
+  } });
+}
+function openTaps(key) {
+  const [date, kind] = key.split('|'); if (!TALLY[kind]) return;
+  const list = () => tallyEntries().filter((e) => e.date === date && e.kind === kind).sort((x, y) => String(x.time || '').localeCompare(String(y.time || '')));
+  const draw = () => `<p class="hint">${esc(fmtDayLong(date))}</p>${list().map((e) => `<div class="kv"><span>${esc(e.time ? fmtTime(e.time) : 'No time')}</span><button type="button" class="chip" data-tapdel="${esc(e.id)}">Delete</button></div>`).join('') || '<p class="hint">None left for this day.</p>'}`;
+  openSheet(TALLY[kind].label, draw(), { onMount: (b) => { b.onclick = async (ev) => { const d = ev.target.closest('[data-tapdel]'); const e = d && S.entries.get(d.dataset.tapdel); if (!e) return; await deleteActivity(e); b.innerHTML = draw(); renderTallyCard(); }; } });
+}
 function openEntry(id) {
+  if (String(id).startsWith('mx:')) { const e = S.entries.get(String(id).slice(3)); if (e && !e.deleted) openMore(e); return; }
+  if (String(id).startsWith('tl:')) { openTaps(String(id).slice(3)); return; }
   if (String(id).startsWith('rt:')) { const d = String(id).slice(3); if (d === today() && !isHelper()) openCardSheet('routine-card'); else openRoutineNight(d); return; }
   if (String(id).startsWith('sk:')) { openSickDay(String(id).slice(3)); return; }
   if (String(id).startsWith('uw:')) { openUsualWakeNight(String(id).slice(3)); return; }
@@ -3738,7 +3790,7 @@ function openEntry(id) {
 // in History, which opens to show each entry.
 const GROUP_MINUTES = 15;
 const hhmmMin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
-function groupKind(e) { return ITEM_LABEL[e.cat] ? e.cat : e.cat === 'sleep' && e.sleep === 'waking' ? 'waking' : ''; }
+function groupKind(e) { return e._mx ? '' : ITEM_LABEL[e.cat] ? e.cat : e.cat === 'sleep' && e.sleep === 'waking' ? 'waking' : ''; }
 // One day's entries (already sorted) -> [{ kind, items }], in the order they appear.
 export function groupDay(list) {
   const out = []; const open = [];
@@ -3826,7 +3878,7 @@ function repeatGroup(list) {
 }
 
 function entryCardHTML(e, nightByWake, grp) {
-  const c = CAT[e.cat] || CAT.other;
+  const c = CAT[e.cat] || HCAT[e.cat] || CAT.other;
   const k = srcKey(e);
   const when = e.time ? fmtTime(e.time) : e.tod || '';
   const hl = headline(e);
@@ -3866,12 +3918,12 @@ function entryCardHTML(e, nightByWake, grp) {
 
 function renderHistory() {
   S.uwDays = unwellDays(allE());
-  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries(), ...usualWakeAsEntries()]);
+  const all = sortEntries([...live(), ...eatAsEntries(), ...routineAsEntries(), ...sickAsEntries(), ...usualWakeAsEntries(), ...moreAsEntries()]);
   const wakeNoteOn = !isHelper() && displayCfg().wakeNote;
   const counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
   const fr = $('#filter-row');
   fr.innerHTML = `<button type="button" class="chip" data-filter="all" aria-pressed="${S.hist.cat === 'all'}">All <span class="n">${all.length}</span></button>`
-    + CATS.filter((c) => counts[c.k] || S.hist.cat === c.k).map((c) => `<button type="button" class="chip" data-filter="${c.k}" aria-pressed="${S.hist.cat === c.k}"><span aria-hidden="true">${c.em}</span>${c.label} <span class="n">${counts[c.k] || 0}</span></button>`).join('');
+    + [...CATS, ...HCATS].filter((c) => counts[c.k] || S.hist.cat === c.k).map((c) => `<button type="button" class="chip" data-filter="${c.k}" aria-pressed="${S.hist.cat === c.k}"><span aria-hidden="true">${c.em}</span>${c.label} <span class="n">${counts[c.k] || 0}</span></button>`).join('');
   fr.onclick = (ev) => { const b = ev.target.closest('[data-filter]'); if (!b) return; S.hist.cat = b.dataset.filter; S.hist.limit = 60; renderHistory(); };
 
   const q = S.hist.q.trim().toLowerCase();
@@ -3879,7 +3931,7 @@ function renderHistory() {
   const cutoffMs = Date.now() - 86400000; const cutoffDate = addDays(today(), -(S.hist.days - 1));
   const inWindow = (e) => q || S.hist.days > 99999 || (S.hist.days <= 1 ? e.date >= addDays(today(), -2) : e.date >= cutoffDate);
   const matched = all.filter((e) => (S.hist.cat === 'all' || e.cat === S.hist.cat)
-    && (!q || [e.title, e.notes, e.med, e.dose, srcLabel(e), e.by, (CAT[e.cat] || {}).label, ...(Array.isArray(e.results) ? e.results.map((r) => r.name) : []), contentsText(e)].join(' ').toLowerCase().includes(q)));
+    && (!q || [e.title, e.notes, e.med, e.dose, srcLabel(e), e.by, (CAT[e.cat] || HCAT[e.cat] || {}).label, ...(Array.isArray(e.results) ? e.results.map((r) => r.name) : []), contentsText(e)].join(' ').toLowerCase().includes(q)));
   const list = matched.filter(inWindow); const hiddenOlder = matched.length - list.length;
   const earlierBtn = hiddenOlder > 0 ? `<button type="button" class="btn ghost more-btn" data-earlier>Show earlier (${hiddenOlder} more)</button>` : '';
   const box = $('#entry-list');

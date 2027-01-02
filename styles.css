@@ -1386,3 +1386,7 @@ html.typing[data-view="log"] #log-back { position: static; }
 .med-row small .linkish, .med-goal .linkish, .hint .linkish { padding: 4px 2px; font-size: inherit; }
 .hint + .time-bars { margin-top: 12px; }
 :root[data-skin="day"] .wk { column-gap: 8px; } :root[data-skin="day"] .wk b { white-space: nowrap; font-size: 1.38rem; }
+
+/* 1.56: everything from the day is in History */
+:root[data-skin="day"] #entry-list [data-cat="screen"] { --tl: #4660bd; } :root[data-skin="day"] #entry-list [data-cat="with"] { --tl: #8450a8; }
+:root[data-skin="day"][data-mode="dark"] #entry-list [data-cat="activity"] { --tl: #93dca2; } :root[data-skin="day"][data-mode="dark"] #entry-list [data-cat="screen"] { --tl: #a9bcf7; } :root[data-skin="day"][data-mode="dark"] #entry-list [data-cat="with"] { --tl: #dcb4f2; }

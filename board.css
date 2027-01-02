@@ -238,3 +238,26 @@ html[data-area="board"][data-skin][data-mode] #app .lo-switch button { border: 0
 #board > .update-slot:has(.banner)::after { content: ""; position: absolute; inset: 100% 0 auto; height: 34px; background: var(--head-bg); z-index: -1; }
 #board > .update-slot .banner { margin: 0 16px; border-radius: 8px; } @media (min-width: 672px) { #board > .update-slot .banner { margin: 0 auto; } }
 #board > .update-slot .banner button { min-height: 44px; }
+
+/* ==== 1.55.0: one day at a time, the bag, and sending the week. Everything above works without this part. */
+/* full-height forms get the same dark top as the board, so the iPhone's clock can be read above them */
+html[data-area="board"] .sheet.full { background: linear-gradient(var(--head-bg) var(--safe-t), var(--bg) 0); } html[data-area="board"][data-skin] .sheet.full .sheet-head { padding-block: 8px; background: var(--head-bg); color: var(--head-ink); } html[data-area="board"] .sheet.full .sheet-head :is(h2, button) { color: inherit; } html[data-area="board"] .sheet.full .sheet-head :focus-visible { outline-color: var(--head-ink); }
+/* a message that's still showing when a form opens sits on that dark top, so it needs an edge of its own */
+html[data-area="board"][data-mode="light"] #sheet-wrap.open ~ .toast { background: #2e3b48; border: 1px solid #ffffff40; } :root[data-area="board"][data-skin] .toast { border-radius: 6px; box-shadow: none; }
+/* "still to decide" sits beside the button that settles it */
+.b-take { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; } .b-btn[data-b="mine"] { border-color: var(--edge); }
+.b-hands:has(.b-hand + .b-hand) + .b-lifts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; } .b-hands:has(.b-hand + .b-hand) + .b-lifts > [data-k="pick"] { grid-column: 2; }
+/* only this day, or every time */
+.b-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 16px; } .b-seg .b-btn { padding-inline: 8px; border-color: var(--edge); } .b-seg .b-btn[aria-pressed="true"] { border-color: var(--ink); }
+/* the bag, with a handle in your child's colour. Each thing takes the colour of whoever packed it. */
+.b-bag { position: relative; border-top: 3px solid var(--pc, var(--edge)); } #b-body > .b-bag { margin-top: 32px; }
+.b-bag::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 58px; height: 15px; margin-left: -29px; border: 3px solid var(--pc, var(--edge)); border-bottom: 0; border-radius: 8px 8px 0 0; }
+.b-bag.full::before { background: var(--pc, var(--edge)); }
+.b-bag > div + div + div { padding-top: 12px; border-top: 1px solid var(--line); }
+.b-things { display: flex; flex-wrap: wrap; gap: 8px; } .b-soft + .b-things { margin-top: 8px; } .b-things + .b-btn { margin: 4px 0 -8px -4px; font-size: .92rem; }
+.b-thing { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; min-height: 44px; padding: 6px 14px 6px 9px; border: 1px solid var(--edge); border-radius: 6px; background: var(--card); color: var(--ink); font-weight: 600; font-size: .98rem; line-height: 1.25; text-align: left; overflow-wrap: anywhere; }
+.b-thing i { flex: none; width: 24px; height: 24px; border: 1px solid var(--edge); border-radius: 4px; } .b-thing svg { display: none; width: 100%; height: 100%; padding: 2px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.b-thing.on { background: var(--pc, var(--ink)); border-color: var(--pc, var(--ink)); color: var(--on, var(--bg)); } .b-thing.on i { border-color: currentColor; } .b-thing.on svg { display: block; }
+#b-body .b-line .b-btn[data-b="packlist"] { padding-inline: 4px; } .b-line > .b-row:has([data-b="packlist"]) { flex: none; }
+#bw-text { font-size: 1rem; line-height: 1.45; }
+@media (prefers-reduced-motion: no-preference) { .b-thing.just i { animation: b-tick .3s cubic-bezier(.3, 1.6, .5, 1); } }

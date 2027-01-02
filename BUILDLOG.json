@@ -1,5 +1,5 @@
 {
-  "version": "1.59.0",
+  "version": "1.60.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -360,6 +360,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.59.0 Both of you can change the same thing on the Family board at once. If one takes drop-off while the other takes pick-up, or you change two different school days, both are kept. Before, the later one won and the other was lost. School terms, holidays and public holidays now go to the end of 2028."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.60.0 A shorter Family board. What's coming up is a line for each thing, jobs included, and tapping one opens that day. Drop-offs and pick-ups nobody is down for are together under Still to decide, with a button for each of you. Tap whoever is doing a drop-off or pick-up to choose someone else for that day. On weekends the calendar shows next week too."
     }
   ]
 }

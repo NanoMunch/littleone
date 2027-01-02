@@ -269,3 +269,25 @@ html[data-area="board"][data-mode="light"] #sheet-wrap.open ~ .toast { backgroun
 #b-note img { width: 40px; height: 40px; border-radius: 9px; } #b-note > span { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; } #b-note b { font-weight: 600; } #b-note small { color: #b9c4ce; font-size: .84rem; } #b-note span span { grid-column: 1 / -1; white-space: pre-line; overflow-wrap: anywhere; }
 #b-note.off { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { #b-note { animation: b-note .35s cubic-bezier(.2, .8, .3, 1); transition: opacity .25s, transform .25s; } #b-note.off { transform: translateY(-20px); } @keyframes b-note { from { transform: translateY(-130%); } } }
+
+/* ==== 1.58.0: a shorter main page. Everything above works without this part. */
+/* numbers inside a sentence are the same lettering as the words around them. The calendar, the big dates and the time column keep their own. */
+:root { --num: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+#board :is(p, .b-soft, .b-chg) { font-variant-numeric: normal; } #board .b-item time { font-variant-numeric: tabular-nums; }
+/* whoever is down for a drop-off or pick-up is a button, with room around it for a thumb */
+.b-caret { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+button.b-chip { position: relative; display: inline-flex; align-items: center; min-height: 32px; border: 0; font-family: inherit; } button.b-chip::after { content: ""; position: absolute; inset: -6px -4px; } .b-item p > button.b-chip { margin-left: 4px; padding: 3px 4px 3px 10px; }
+.b-downs { display: flex; flex-wrap: wrap; gap: 10px 20px; } .b-downs:empty { display: none; } .b-downs > .b-take { flex: 1 1 100%; } .b-take .b-row { gap: 4px 12px; }
+button.b-hand { position: relative; border: 0; text-align: left; font: inherit; } button.b-hand.open { border: 1px dashed var(--alert); } .b-hand > .b-caret { position: absolute; top: 11px; right: 9px; } button.b-hand > span:not(.sr-only) { padding-right: 20px; }
+/* choosing someone */
+.b-sub { margin: 0 0 14px; color: var(--muted); } .b-picks { display: grid; gap: 8px; } .b-picks .field { margin-bottom: 10px; }
+.b-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); font: 600 1.04rem/1.3 var(--sans); text-align: left; } .b-pick[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.b-pick i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 4px; font: 500 1.3rem/1 var(--sans); } .b-pick i:is(.none, .nil, .add) { border: 1px solid var(--edge); } .b-pick i.none { border: 1.5px dashed var(--alert); } .b-pick span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .b-pick small { margin-left: 6px; color: var(--muted); font-size: .88rem; font-weight: 500; }
+.b-pick svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+/* still to decide: each one has its answers under it */
+.b-decide li { display: block; } .b-decide li .b-row { margin-top: 8px; } .b-decide li:last-child { padding-bottom: 2px; } .b-decide > .b-btn { margin: 2px 0 -8px -4px; } .b-decide li .b-btn:not(.txt) { border-color: var(--edge); }
+/* coming up, a line each */
+#b-body > .b-nexts { margin-top: 10px; border-bottom: 1px solid var(--line); } .b-next { display: grid; grid-template-columns: 50px minmax(0, 1fr) 20px; align-items: center; gap: 14px; width: 100%; padding: 11px 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: 400 1rem/1.45 var(--sans); text-align: left; }
+.b-next:has(.again) { border-top-color: transparent; padding-top: 0; } .b-next .b-date.again { visibility: visible; opacity: 0; } .b-what > :is(b, .b-soft) { display: block; overflow-wrap: anywhere; } .b-what > b { font-size: 1.05rem; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; } .b-what > b i { display: inline-block; width: 9px; height: 9px; margin-left: 8px; border-radius: 50%; background: var(--hot); }
+.b-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; } .b-tags .b-chip { font-size: .86rem; } .b-open { padding: 1px 8px; border: 1px dashed var(--alert); border-radius: 4px; color: var(--alert); font-size: .86rem; font-weight: 600; } .b-next > svg { width: 20px; height: 20px; fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) { .b-next:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } .b-next:hover .b-date b { text-decoration: none; } }

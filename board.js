@@ -25,7 +25,7 @@ const wd = (n) => (n + 3) % 7; // Monday is 0
 let sel = today(); let lastDay = sel;
 const fmt = (s, o) => new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', ...o }).format(new Date(`${s}T00:00:00Z`));
 const long = (s) => fmt(s, { weekday: 'long', day: 'numeric', month: 'long' });
-const short = (s) => fmt(s, { weekday: 'short', day: 'numeric', month: 'short' });
+const short = (s) => `${fmt(s, { weekday: 'short' })} ${fmt(s, { day: 'numeric', month: 'short' })}`;
 const t12 = (t) => { if (!t) return ''; const [h, m] = t.split(':'); return `${+h % 12 || 12}${m === '00' ? '' : `:${m}`}${+h < 12 ? 'am' : 'pm'}`; };
 const away = (s) => { const n = num(s) - num(today()); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n === -1 ? 'yesterday' : n < 0 ? `${-n} days ago` : `in ${n} days`; };
 
@@ -345,7 +345,10 @@ function careHands(b, c) {
     if (a === 'none' || a === 'no') return hand('?', '', top, a === 'none' ? 'Still to decide' : `${I ? 'You' : N} can't have ${K}`, a === 'no' ? 'Someone else is needed' : ''); // only a yes is stated as a fact
     return hand(w, a, top, a === 'yes' ? `${I ? 'You have' : `${N} has`} ${K}` : a === 'wait' ? (I ? `Can you have ${K}?` : `Waiting on ${N}`) : I ? "You weren't sure yet" : `${N} isn't sure yet`, a === 'yes' ? LEFT[lv] || '' : 'Not confirmed yet'); }));
 }
-const schoolHands = (e) => { const say = (id, l) => (id ? `${l}: ${here(id) && id !== '?' ? esc(nm(id)) : 'still to decide'}` : ''); const one = (id, l, t) => (id ? hand(here(id) ? id : '?', 'yes', `${l}${t ? ` ${t12(t)}` : ''}`, here(id) && id !== '?' ? esc(nm(id)) : 'Still to decide') : ''); return e.drop || e.pick ? hands([say(e.drop, 'Drop-off'), say(e.pick, 'Pick-up')].filter(Boolean).join('. '), [one(e.drop, 'Drop-off', e.start), one(e.pick, 'Pick-up', e.end)].filter(Boolean)) : ''; };
+const schoolHands = (e, day) => {
+  const one = (k, at) => { const id = e[k]; if (!id) return ''; const p = id !== '?' && get(id); const past = day < today(); const tag = past ? 'div' : 'button'; return `<${tag} ${past ? '' : `type="button" data-b="who" ${which(e, k, day)}`} class="b-hand ${p ? `pc${p.c}` : 'open'}"><span>${LIFT[k]}${at ? ` ${t12(at)}` : ''}</span><b>${p ? esc(nm(id)) : 'Still to decide'}</b>${past ? '' : `${CARET}<span class="sr-only">Change</span>`}</${tag}>`; };
+  return e.drop || e.pick ? `<div class="b-hands">${one('drop', e.start)}${one('pick', e.end)}</div>` : '';
+};
 function careLine(d) {
   const b = breaks().find((x) => x.days.includes(d)); if (!b || d < today()) return ''; const c = careOf(d); if (!c && PUBLIC[d]) return '';
   if (undecided(d)) return `<h3 class="${choosing(d) ? '' : 'b-warn'}">${choosing(d) ? 'Care is still to decide' : 'Nobody can have this day yet'}</h3>${choiceList([d])}${btn('care', 'See the whole break', `data-i="${b.id}"`, 'txt')}`;
@@ -375,7 +378,7 @@ function drawCare() {
   const cell = (d) => {
     const c = careOf(d); const past = d < today(); const ph = PUBLIC[d]; const on = picked.has(d); const col = (i) => (get(i) ? `pc${get(i).c}` : 'none');
     const might = undecided(d) ? cans(d) : []; const sign = { yes: ' ✓', maybe: ' ?', wait: ' …', no: '', '': '' };
-    const inner = might.length ? `<small class="b-dec">${choosing(d) ? 'Decide' : 'No one yet'}</small>${might.slice(0, 4).map((x) => `<b class="might mc${get(x.w).c} ${x.a}">${esc(get(x.w).name)}${sign[x.a]}</b>`).join('')}${might.length > 4 ? `<small>+${might.length - 4} more</small>` : ''}` : c ? (c.q ? `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b><b class="${col(c.q)}${wc(c, 'q')}">${nmS(c.q)}</b>${tag(c)}` : `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b>${tag(c)}`) : ph ? '<small>Public holiday</small>' : past ? '' : '<small class="b-warn">No care</small>';
+    const inner = might.length ? `<small class="b-dec">${choosing(d) ? 'Decide' : 'No one yet'}</small>${might.slice(0, 4).map((x) => `<b class="might mc${get(x.w).c} ${x.a}">${esc(get(x.w).name)}${sign[x.a]}</b>`).join('')}${might.length > 4 ? `<small>+${might.length - 4} more</small>` : ''}` : c ? (c.q ? `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b><b class="${col(c.q)}${wc(c, 'q')}">${nmS(c.q)}</b>${tag(c)}` : `<b class="${col(c.p)}${wc(c, 'p')}">${nmS(c.p)}</b>${tag(c)}`) : ph ? '<small>Public holiday</small>' : past ? '' : '<small class="b-warn">Nobody yet</small>';
     return `<button type="button" data-b="cday" data-d="${d}" aria-pressed="${on}" ${past ? 'disabled' : ''} class="${might.length ? 'dec' : ''} ${just.has(d) ? 'just' : ''}" aria-label="${long(d)}: ${might.length ? `to decide between ${might.map((x) => `${esc(get(x.w).name)}, ${MIGHT[x.a]}`).join('; ')}` : c ? careWho(c) : ph || (past ? 'past' : 'no care yet')}"><span>${+d.slice(8)}</span>${inner}${extra(d)}</button>`;
   };
   const mon = (a, z) => (a.slice(5, 7) === z.slice(5, 7) ? `${+a.slice(8)} to ${fmt(z, { day: 'numeric', month: 'long' })}` : `${fmt(a, { day: 'numeric', month: 'short' })} to ${fmt(z, { day: 'numeric', month: 'short' })}`);
@@ -431,21 +434,52 @@ const put = (id, h) => {
 const btn = (a, l, x = '', c = '') => `<button type="button" class="b-btn ${c}" data-b="${a}" ${x}>${l}</button>`;
 const you = (id) => `<span class="b-chip pc${get(id).c}">${esc(nm(id))}</span>`;
 const open1 = (id) => !!id && (id === '?' || !here(id));
-const offer = (e, k, day) => (day < today() ? '' : btn('mine', k === 'run' ? "I'll take them" : `I'll do ${k === 'drop' ? 'drop-off' : 'pick-up'}`, `data-i="${e.id}" data-d="${day}" data-k="${k}"`));
-const run = (id, l, act = '') => (!id ? '' : open1(id) ? `<div class="b-take"><p class="b-warn">${l}: still to decide</p>${act}</div>` : `<p>${l}: ${you(id)}</p>`);
+// ---- who's doing a drop-off or pick-up. Tap whoever is down for it to choose someone else, for that day only.
+const LIFT = { drop: 'Drop-off', pick: 'Pick-up', both: 'Drop-off and pick-up', run: 'Taking them' };
+const CARET = '<svg class="b-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
+const which = (e, k, day) => `data-i="${e.id}" data-d="${day}" data-k="${k}"`;
+const offer = (e, k, day) => (day < today() ? '' : btn('mine', k === 'run' ? "I'll take them" : `I'll do ${k === 'drop' ? 'drop-off' : 'pick-up'}`, which(e, k, day)));
+const lift1 = (e, k, day, id = e[k]) => {
+  if (!id) return ''; const l = LIFT[k]; const past = day < today(); if (open1(id)) return `<div class="b-take"><p class="b-warn">${l}: still to decide</p>${past ? '' : `<div class="b-row">${offer(e, k, day)}${btn('who', 'Someone else', which(e, k, day), 'txt')}</div>`}</div>`;
+  return `<p class="b-down">${l}: ${past ? you(id) : `<button type="button" class="b-chip pc${get(id).c}" data-b="who" ${which(e, k, day)} aria-label="${l}: ${esc(nm(id))}. Change">${esc(nm(id))}${CARET}</button>`}</p>`;
+};
+const lifts = (e, day) => `<div class="b-downs">${lift1(e, 'drop', day)}${lift1(e, 'pick', day)}</div>`;
 // The hours to show on one day of an event. A sleepover starts at 5pm on Saturday and finishes at 10am on Sunday, not both on each day.
 const hours = (e, day) => { const long1 = e.to && !e.repeat && e.to > e.date; if (long1 && day !== e.date && day !== e.to) return []; if (long1 && day === e.to) return e.end ? [`Until ${t12(e.end)}`] : []; return !e.start ? [] : long1 || !e.end ? [t12(e.start)] : [t12(e.start), `to ${t12(e.end)}`]; };
-function card(e, day, withDate) {
-  const hrs = hours(e, day); const time = hrs.join(' '); const when = withDate ? `<span>${fmt(day, { weekday: 'short' })}</span><b>${+day.slice(8)}</b><span>${fmt(day, { month: 'short' })}</span>` : hrs.length ? `${hrs[0]}${hrs[1] ? `<small>${hrs[1]}</small>` : ''}` : 'All day';
+const whoFor = (e) => { const l = people().filter((p) => e.who.includes(p.id)); return l.length === 1 && l[0].kind === 'child' && kids().length === 1 ? [] : l; }; // with one child, it goes without saying
+function card(e, day) {
+  const hrs = hours(e, day); const when = hrs.length ? `${hrs[0]}${hrs[1] ? `<small>${hrs[1]}</small>` : ''}` : 'All day'; const ps = whoFor(e);
   const place = e.place ? `<p><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.place)}" target="_blank" rel="noopener noreferrer">${esc(e.place)}</a></p>` : '';
-  const head = `<article class="b-item ${withDate ? 'soon' : ''}"><time ${withDate ? `datetime="${day}" class="b-date ${withDate === 'again' ? 'again' : ''}"` : ''}>${when}</time><div><h3>${esc(e.title)}</h3>${withDate ? `<p class="b-when">${away(day)[0].toUpperCase()}${away(day).slice(1)}${time ? `, ${time}` : ''}</p>` : ''}${e.who.length ? `<div class="b-row">${e.who.map(chip).join('')}</div>` : ''}`;
-  if (e.school) return `${head}${e.off ? '<p class="b-warn">No school this day</p>' : e.changed ? '<p class="b-tag">Different times this day</p>' : ''}${withDate ? run(e.drop, 'Drop-off', offer(e, 'drop', day)) + run(e.pick, 'Pick-up', offer(e, 'pick', day)) : ''}${e.note ? `<p class="b-pre">${esc(e.note)}</p>` : ''}${bagLine(e, day)}<div class="b-row">${btn('oneday', 'Change this day', `data-i="${e.id}" data-d="${day}"`)}${withDate || e.off || day < today() || get(`pack-${e.id}`) ? '' : btn('packlist', 'Add a bag list', `data-i="${e.id}"`, 'txt')}</div></div></article>`;
-  if (e.appt) {
-    const r = get(`ap-${e.id}`);
-    return `${head}${place}${run(r && r.drop, 'Taking them', offer(e, 'run', day))}<p class="b-soft">Appointment from the journal</p><div class="b-row">${btn('taking', r && r.drop ? 'Change who' : "Who's taking them?", `data-i="${e.id}"`)}${btn('appt', 'Open', `data-i="${e.id}"`, 'txt')}</div></div></article>`;
-  }
+  const head = `<article class="b-item"><time>${when}</time><div><h3>${esc(e.title)}</h3>${ps.length ? `<div class="b-row">${ps.map((p) => chip(p.id)).join('')}</div>` : ''}`;
+  if (e.school) return `${head}${e.off ? '<p class="b-warn">No school this day</p>' : e.changed ? '<p class="b-tag">Different times this day</p>' : ''}${e.note ? `<p class="b-pre">${esc(e.note)}</p>` : ''}${bagLine(e, day)}<div class="b-row">${btn('oneday', 'Change this day', `data-i="${e.id}" data-d="${day}"`)}${e.off || day < today() || get(`pack-${e.id}`) ? '' : btn('packlist', 'Add a bag list', `data-i="${e.id}"`, 'txt')}</div></div></article>`;
+  if (e.appt) { const w = taking(e); return `${head}${place}${lift1(e, 'run', day, w)}<p class="b-soft">Appointment from the journal</p><div class="b-row">${w ? '' : btn('who', "Who's taking them?", which(e, 'run', day))}${btn('appt', 'Open', `data-i="${e.id}"`, 'txt')}</div></div></article>`; }
   const docs = all('doc').filter((d) => d.event === e.id || (e.of && d.event === e.of)).map((d) => btn('view', esc(d.title), `data-i="${d.id}"`, 'txt')).join('');
-  return `${head}${e.to && !e.repeat ? `<p class="b-soft">Until ${short(e.to)}</p>` : ''}${place}${run(e.drop, 'Drop-off', offer(e, 'drop', day))}${run(e.pick, 'Pick-up', offer(e, 'pick', day))}${bagLine(e, day)}${e.notes ? `<p class="b-pre">${esc(e.notes)}</p>` : ''}${docs}${isNew(e) && (e.of || (was[e.id] && !was[e.id].gone)) ? `<p class="b-chg">${told(e).map(esc).join('<br>')}</p>` : ''}${e.of ? '<p class="b-soft">Changed for this day only</p>' : ''}${seenLine(e)}<div class="b-row">${got(e)}${btn('edit', 'Edit', `data-i="${e.id}"${e.repeat ? ` data-d="${day}"` : ''}`)}${btn('cal', 'Add to calendar', `data-i="${e.id}"`, 'txt')}${e.repeat ? btn('skip', 'Skip this day', `data-i="${e.id}" data-d="${day}"`, 'txt') : ''}</div></div></article>`;
+  return `${head}${e.to && !e.repeat ? `<p class="b-soft">Until ${short(e.to)}</p>` : ''}${place}${lifts(e, day)}${bagLine(e, day)}${e.notes ? `<p class="b-pre">${esc(e.notes)}</p>` : ''}${docs}${isNew(e) && (e.of || (was[e.id] && !was[e.id].gone)) ? `<p class="b-chg">${told(e).map(esc).join('<br>')}</p>` : ''}${e.of ? '<p class="b-soft">Changed for this day only</p>' : ''}${seenLine(e)}<div class="b-row">${got(e)}${btn('edit', 'Edit', `data-i="${e.id}"${e.repeat ? ` data-d="${day}"` : ''}`)}${btn('cal', 'Add to calendar', `data-i="${e.id}"`, 'txt')}${e.repeat ? btn('skip', 'Skip this day', `data-i="${e.id}" data-d="${day}"`, 'txt') : ''}</div></div></article>`;
+}
+// ---------------- what's coming up, a line for each thing. Tapping one opens that day, where the rest of it is.
+const FEW = 8; let reach = FEW; let allOpen = false;
+const taking = (a) => (get(`ap-${a.id}`) || {}).drop || '';
+const tag = (id, l) => (!id ? '' : open1(id) ? `<span class="b-open">${l}: to decide</span>` : `<span class="b-chip pc${get(id).c}">${l}: ${esc(nm(id))}</span>`);
+function line(x, d, again) {
+  const job = x.t === 'task'; const near = num(d) - num(today()) < 2 ? `${away(d)[0].toUpperCase()}${away(d).slice(1)}` : ''; const time = job ? '' : hours(x, d).join(' ');
+  const sub = job ? `Job due${near ? ` ${away(d)}` : ''}${x.owner ? '' : ', for either of you'}` : x.off ? [near, x.note].filter(Boolean).join(', ') : [near, x.changed && time ? `different times: ${time}` : time, x.place].filter(Boolean).join(', ');
+  const tags = job ? (x.owner && get(x.owner) ? `<span class="b-chip pc${get(x.owner).c}">${esc(nm(x.owner))}</span>` : '') : x.off ? '' : x.appt ? tag(taking(x), LIFT.run) : x.drop && x.drop === x.pick ? tag(x.drop, LIFT.both) : tag(x.drop, LIFT.drop) + tag(x.pick, LIFT.pick);
+  return `<button type="button" class="b-next" data-b="goto" data-d="${d}"><time datetime="${d}" class="b-date ${again ? 'again' : ''}"><span>${fmt(d, { weekday: 'short' })}</span> <b>${+d.slice(8)}</b> <span>${fmt(d, { month: 'short' })}</span></time><span class="b-what"><b>${esc(x.title)}${x.off ? ': no school' : ''}${!x.appt && !x.school && isNew(x) ? '<i></i><span class="sr-only">, new</span>' : ''}</b>${sub ? `<span class="b-soft">${esc(sub[0].toUpperCase() + sub.slice(1))}</span>` : ''}${tags ? `<span class="b-tags">${tags}</span>` : ''}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`;
+}
+function ahead(n, ap) {
+  const l = []; const had = new Set(); const jobs1 = all('task').filter((t) => !t.done && t.due && num(t.due) > n && num(t.due) <= Math.max(n, num(today())) + 14);
+  for (let i = n + 1; i < n + 400 && l.length <= reach; i++) { dayList(i, ap).forEach((e) => { if (!had.has(keyOf(e))) { had.add(keyOf(e)); l.push([e, str(i)]); } }); jobs1.forEach((t) => { if (num(t.due) === i) l.push([t, t.due]); }); }
+  return l;
+}
+// ---------------- drop-offs and pick-ups nobody is down for yet, over the next two weeks, so they can be settled in one go
+function undone(ap) {
+  const t = num(today()); const l = [];
+  for (let i = t; i < t + 14; i++) { const d = str(i); if (d === sel) continue; dayList(i, ap).forEach((e) => { if (e.off) return; if (e.appt) { if (!taking(e) || open1(taking(e))) l.push([e, d, 'run']); return; } const k = ['drop', 'pick'].filter((x) => open1(e[x])); if (k.length) l.push([e, d, k.length > 1 ? 'both' : k[0]]); }); }
+  return l;
+}
+function decideBox(ap) {
+  const l = undone(ap); if (!l.length) return ''; const o = adults().filter((p) => p.id !== me); const K = esc(kidNames());
+  return `<div class="b-box b-decide"><div class="b-row sp"><h2>Still to decide</h2><span class="b-soft">Next 2 weeks</span></div><ul class="b-new">${(allOpen ? l : l.slice(0, 3)).map(([e, d, k]) => { const at = k === 'pick' ? e.end : e.start; return `<li><p><b>${k === 'run' ? `Who's taking ${K}?` : `${LIFT[k]},`} ${short(d)}${at ? `, ${t12(at)}` : ''}</b><br><span class="b-soft">${esc(e.title)}</span></p><div class="b-row">${btn('mine', "I'll do it", which(e, k, d))}${o.map((p) => btn('take', `${esc(p.name)} will`, `${which(e, k, d)} data-w="${p.id}"`)).join('')}${btn('who', 'Someone else', which(e, k, d), 'txt')}</div></li>`; }).join('')}</ul>${l.length > 3 ? btn('allopen', allOpen ? 'Show fewer' : `Show ${l.length - 3} more`, `aria-expanded="${allOpen}"`, 'txt') : ''}</div>`;
 }
 function task(t) {
   return `<article class="b-item b-task ${t.done ? 'done' : ''}"><button type="button" class="b-tick ${get(t.owner) ? `mc${get(t.owner).c}` : ''}" role="checkbox" aria-checked="${t.done}" aria-label="Done: ${esc(t.title)}" data-b="tick" data-i="${t.id}">${t.done ? '✓' : ''}</button><div><h3>${esc(t.title)}</h3><div class="b-row">${t.owner ? chip(t.owner) : '<span class="b-soft">Either of you</span>'}${t.due ? `<span class="${!t.done && t.due < today() ? 'b-warn' : 'b-soft'}">Due ${short(t.due)}${t.done ? '' : `, ${away(t.due)}`}</span>` : ''}</div>${t.notes ? `<p class="b-pre">${esc(t.notes)}</p>` : ''}${t.done ? `<p class="b-soft">Done by ${esc(nm(t.doneBy))}</p>` : seenLine(t)}<div class="b-row">${t.done ? '' : got(t)}${btn('edit', 'Edit', `data-i="${t.id}"`)}</div></div></article>`;
@@ -564,7 +598,7 @@ function sleeps() {
 }
 function drawDates() {
   const n = num(sel); let a; let len;
-  if (month) { const f = num(`${sel.slice(0, 8)}01`); a = f - wd(f); len = 42; } else { a = n - wd(n); len = 7; }
+  if (month) { const f = num(`${sel.slice(0, 8)}01`); a = f - wd(f); len = 42; } else { const t1 = num(today()); a = n - wd(n); len = wd(t1) > 4 && a === t1 - wd(t1) ? 14 : 7; } // on a weekend, next week shows too
   const ap = appts(str(Math.min(a, n)), str(Math.max(a + len, n + 400)));
   let g = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<i>${x}</i>`).join(''); const off = new Set(breaks().flatMap((b) => b.days));
   const own = (d, ev) => { const c = d < today() || off.has(d) ? careOf(d) : null; if (c) return halves(c).map((k) => [c[k], answer(c, k), c.q ? (k === 'p' ? 'morning' : 'afternoon') : 'care']); const y = ev.find((e) => e.school && !e.off && (e.drop || e.pick)); return y ? [[y.drop, 'yes', 'drop-off'], [y.pick, 'yes', 'pick-up']] : []; };
@@ -576,12 +610,13 @@ function drawDates() {
   put('b-top', `<div class="b-one"><h2><button type="button" class="b-mth" data-b="mode" aria-expanded="${month}" aria-label="${title}. ${month ? 'Show week' : 'Show month'}">${title}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${month ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button></h2>${btn('step', '‹', 'data-k="-1" aria-label="Earlier"')}${btn('step', '›', 'data-k="1" aria-label="Later"')}${btn('add', '+', 'aria-label="Add a date"', 'main')}</div><div class="b-cal ${month ? 'm' : ''} ${opening ? 'in' : ''}">${g}</div>${gone ? btn('today', 'Back to today', '', 'txt') : ''}`);
   const nw = news(); const ev = dayList(n, ap); const due = all('task').filter((t) => !t.done && t.due && (t.due === sel || (sel === today() && t.due < sel))).sort((x, y) => x.due.localeCompare(y.due));
   const sc = H.profile().school; const places = all('school').some((p) => p.from) ? [] : sc && sc.on && Array.isArray(sc.places) && Array.isArray(sc.off) ? placesOn(sc, sel) : [];
-  const soon = []; const had = new Set(); for (let i = n + 1; i < n + 400 && soon.length < 6; i++) for (const e of dayList(i, ap)) if (soon.length < 6 && !had.has(keyOf(e))) { had.add(keyOf(e)); soon.push([e, str(i)]); }
+  const soon = ahead(n, ap); const more = soon.length > reach; soon.splice(reach);
   shown = bagDay(); const bg = bagBox(shown);
-  put('b-body', `${stuckBox()}${askBox()}
-  <h2>${sel === today() ? 'Today, ' : ''}${long(sel)}</h2>${PUBLIC[sel] ? `<p class="b-soft">${PUBLIC[sel]}, public holiday</p>` : ''}${places.map((p) => `<p class="b-soft">${esc(p.name)}${p.start ? `, ${t12(p.start)}${p.end ? ` to ${t12(p.end)}` : ''}` : ''}</p>`).join('')}
-  ${careLine(sel)}${ev.filter((e) => e.school && !e.off).map((e) => { const o = ['drop', 'pick'].filter((k) => open1(e[k])).map((k) => offer(e, k, sel)).join(''); return schoolHands(e) + (o ? `<div class="b-row b-lifts">${o}</div>` : ''); }).join('')}${shown === sel ? bg : ''}${ev.map((e) => card(e, sel)).join('')}${due.map(task).join('')}${ev.length + due.length ? '' : `<p class="b-soft">Nothing else on the board for this day.</p>`}${shown === sel ? '' : bg}${sel === today() ? sleeps() : ''}
-  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${nudgeBox()}${careBox()}${soon.length ? `<div class="b-row sp"><h2>Coming up</h2>${btn('week', 'Send the week', '', 'txt')}</div>${soon.map(([e, d], i) => card(e, d, i && soon[i - 1][1] === d ? 'again' : true)).join('')}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
+  const ask1 = askBox(); const now1 = sel === today(); // on any other day, that day comes first
+  put('b-body', `${stuckBox()}${now1 ? ask1 : ''}
+  <h2>${now1 ? 'Today, ' : ''}${long(sel)}</h2>${PUBLIC[sel] ? `<p class="b-soft">${PUBLIC[sel]}, public holiday</p>` : ''}${places.map((p) => `<p class="b-soft">${esc(p.name)}${p.start ? `, ${t12(p.start)}${p.end ? ` to ${t12(p.end)}` : ''}` : ''}</p>`).join('')}
+  ${careLine(sel)}${ev.filter((e) => e.school && !e.off).map((e) => { const o = ['drop', 'pick'].filter((k) => open1(e[k])).map((k) => offer(e, k, sel)).join(''); return schoolHands(e, sel) + (o ? `<div class="b-row b-lifts">${o}</div>` : ''); }).join('')}${shown === sel ? bg : ''}${ev.map((e) => card(e, sel)).join('')}${due.map(task).join('')}${ev.length + due.length ? '' : `<p class="b-soft">Nothing ${careLine(sel) || PUBLIC[sel] || places.length ? 'else ' : ''}on the board for this day.</p>`}${shown === sel ? '' : bg}${now1 ? sleeps() : ask1}
+  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${nudgeBox()}${decideBox(ap)}${careBox()}${soon.length ? `<div class="b-row sp"><h2>Coming up</h2>${btn('week', 'Send the week', '', 'txt')}</div><div class="b-nexts">${soon.map(([e, d], i) => line(e, d, !!i && soon[i - 1][1] === d)).join('')}</div>${more ? btn('further', 'Show more') : ''}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
 }
 const stuckBox = () => { const e = stuck(); if (!e) return ''; const o = adults().filter((p) => p.id !== me).map((p) => p.name).join(' and ') || 'the other phone'; return `<div class="b-box b-stuck"><h2>Changes aren't reaching ${esc(o)}</h2><p>${esc(e.message)}</p><p class="b-soft">Everything is still saved on this phone.</p><div class="b-row">${btn('retry', 'Try again', '', 'main')}${btn('settings', 'Open settings')}</div></div>`; };
 const schoolBox = () => `<div class="b-box"><h2>School days and times</h2><p>Set the usual week, then any shorter days or days off while they ease in.</p>${btn('school', 'Set up school days', '', 'main')}</div>`;
@@ -700,7 +735,6 @@ const F = {
   info: { n: 'detail', k: ['label', 'value'], body: (v) => fld('bf-label', 'What is it?', v.label, 'text', 'placeholder="Bell times"') + area2('bf-value', 'Detail', v.value), bad: (v) => (v.label && v.value ? '' : 'Fill in both boxes.') },
   hol: { n: 'break', k: ['title', 'from', 'to'], body: (v) => fld('bf-title', 'What is it?', v.title, 'text', 'placeholder="Pupil-free day" maxlength="80"') + two(fld('bf-from', 'First day off', v.from, 'date'), fld('bf-to', 'Last day off', v.to, 'date')), bad: (v) => { if (v.from && !v.to) v.to = v.from; return !v.title ? 'Give it a name.' : !v.from ? 'Choose the first day.' : v.to < v.from ? 'The last day is before the first.' : num(v.to) - num(v.from) > 90 ? 'That is longer than 90 days.' : ''; } },
   helper: { n: 'helper', k: ['name', 'phone', 'c'], body: (v) => fld('bf-phone', 'Phone number', v.phone, 'tel', 'placeholder="Optional"') + two(fld('bf-name', 'Name', v.name), pickr('bf-c', 'Colour', COLOURS.map((n, i) => [String(i), n]), String(v.c ?? 3))), bad: (v) => (v.name ? '' : 'Add a name.') },
-  run: { n: '', k: ['drop'], body: (v) => pickr('bf-drop', "Who's taking them?", lift([['', 'Not set'], ['?', 'Still to decide']]), v.drop), bad: () => '' },
 };
 // Say what really happened to a change: shared, waiting for the internet, or stuck.
 const stuck = () => { const e = H.syncOn() ? H.syncError() : null; return e && e.code !== 'offline' && (!['http', 'rate', 'conflict'].includes(e.code) || now() - okAt > 6e5) ? e : null; };
@@ -710,7 +744,7 @@ const uid = () => `b${Date.now().toString(36)}${Sync.randomId(4)}`;
 function form(t, v, claim, day) {
   const f = F[t]; const edit = !!(v.id && get(v.id)); const some = t === 'event' && edit && !!v.repeat && !!day; let one = some; const single = t === 'event' && !!v.of; // some: opened from one day of something that repeats. single: a day that has already been changed
   const label = () => (!some ? 'Save' : one ? 'Save for this day only' : 'Save for every time');
-  H.openSheet(t === 'run' ? "Who's taking them?" : `${v.id ? 'Edit' : 'Add a'} ${f.n}`, `${some ? `<div class="b-seg" role="group" aria-label="What are you changing?"><button type="button" class="b-btn" data-f="one">Only ${short(day)}</button><button type="button" class="b-btn" data-f="all">Every time</button></div>` : ''}${f.body(v)}<p id="bf-err" class="b-warn" role="alert"></p><div class="actions"><button type="button" class="btn primary block" data-f="save">${label()}</button></div>${single && get(v.of) ? '<button type="button" class="btn ghost block mt10" data-f="usual">Back to the usual</button>' : ''}${edit && t !== 'run' ? `<button type="button" class="btn danger block mt10" data-f="del">${single ? 'Skip this day' : 'Delete'}</button>` : ''}`, { full: t === 'event', onMount: (b) => {
+  H.openSheet(`${v.id ? 'Edit' : 'Add a'} ${f.n}`, `${some ? `<div class="b-seg" role="group" aria-label="What are you changing?"><button type="button" class="b-btn" data-f="one">Only ${short(day)}</button><button type="button" class="b-btn" data-f="all">Every time</button></div>` : ''}${f.body(v)}<p id="bf-err" class="b-warn" role="alert"></p><div class="actions"><button type="button" class="btn primary block" data-f="save">${label()}</button></div>${single && get(v.of) ? '<button type="button" class="btn ghost block mt10" data-f="usual">Back to the usual</button>' : ''}${edit ? `<button type="button" class="btn danger block mt10" data-f="del">${single ? 'Skip this day' : 'Delete'}</button>` : ''}`, { full: t === 'event', onMount: (b) => {
     let armed = false; const F1 = (k) => b.querySelector(`[data-f="${k}"]`);
     const scope = () => { // which day this is about decides which fields make sense
       const lone = one || single; $('bf-rep').hidden = lone; $('bf-to').closest('.field').hidden = lone; if (!some) return; armed = false;
@@ -860,7 +894,6 @@ async function send(title, text, done) {
   try { await navigator.clipboard.writeText(text); H.toast(done); return true; } catch { H.openSheet(title, `<textarea class="textarea" rows="9" readonly aria-label="${title}">${esc(text)}</textarea><p class="hint">Press and hold to copy.</p>`); }
 }
 // ---------------- the week as a message, for the other parent or for someone who isn't in the app
-const plain = (d) => `${fmt(d, { weekday: 'short' })} ${fmt(d, { day: 'numeric', month: 'short' })}`;
 // id: only what that person is doing, written to them. Without it, everything on the board for those days.
 function weekText(a, z, id, what) {
   const K = kidNames(); const are = kids().length > 1 ? 'are' : 'is'; const N = (w) => (open1(w) ? 'still to decide' : get(w).name); const br = breaks(); const ap = appts(a, z); const out = [];
@@ -883,14 +916,14 @@ function weekText(a, z, id, what) {
     const text = l.join('\n'); const p = out[out.length - 1]; if (!text) continue;
     if (p && p.text === text && num(p.b) === n - 1) p.b = d; else out.push({ a: d, b: d, text });
   }
-  const jobs1 = all('task').filter((t) => !t.done && t.due && t.due <= z && (id ? t.owner === id : true)).sort((x, y) => (x.due < y.due ? -1 : 1)).map((t) => `${t.title}${id ? '' : t.owner ? `, ${N(t.owner)}` : ''}, by ${plain(t.due)}`);
+  const jobs1 = all('task').filter((t) => !t.done && t.due && t.due <= z && (id ? t.owner === id : true)).sort((x, y) => (x.due < y.due ? -1 : 1)).map((t) => `${t.title}${id ? '' : t.owner ? `, ${N(t.owner)}` : ''}, by ${short(t.due)}`);
   if (!out.length && !jobs1.length) return '';
-  return [`${id ? `Here's what you're down for with ${K}` : `${what} for ${K}`}, ${plain(a)} to ${plain(z)}`, ...out.map((x) => `${x.a === x.b ? plain(x.a) : `${plain(x.a)} to ${plain(x.b)}`}\n${x.text}`), ...(jobs1.length ? [`To do\n${jobs1.join('\n')}`] : [])].join('\n\n');
+  return [`${id ? `Here's what you're down for with ${K}` : `${what} for ${K}`}, ${short(a)} to ${short(z)}`, ...out.map((x) => `${x.a === x.b ? short(x.a) : `${short(x.a)} to ${short(x.b)}`}\n${x.text}`), ...(jobs1.length ? [`To do\n${jobs1.join('\n')}`] : [])].join('\n\n');
 }
 function weekForm(care) {
-  const t = num(today()); const mon = t - wd(t) + 7; const at = num(sel) - wd(num(sel)); const l = [[str(t), str(t + 6), `Next 7 days, to ${plain(str(t + 6))}`, 'The week'], [str(mon), str(mon + 6), `Next week, from ${plain(str(mon))}`, 'The week']]; let on = 0;
-  if (at === mon && num(sel) > t + 6) on = 1; else if (at > mon) on = l.push([str(at), str(at + 6), `Week of ${plain(str(at))}`, 'The week']) - 1;
-  const bs = breaks(); const b = care ? bs.find((x) => x.id === brk) || bs[0] : bs[0]; if (b && b.days.length > 4) { const i = l.push([b.from < today() ? today() : b.from, b.to, `${b.title}, to ${plain(b.to)}`, b.title]) - 1; if (care) on = i; }
+  const t = num(today()); const mon = t - wd(t) + 7; const at = num(sel) - wd(num(sel)); const l = [[str(t), str(t + 6), `Next 7 days, to ${short(str(t + 6))}`, 'The week'], [str(mon), str(mon + 6), `Next week, from ${short(str(mon))}`, 'The week']]; let on = 0;
+  if (at === mon && num(sel) > t + 6) on = 1; else if (at > mon) on = l.push([str(at), str(at + 6), `Week of ${short(str(at))}`, 'The week']) - 1;
+  const bs = breaks(); const b = care ? bs.find((x) => x.id === brk) || bs[0] : bs[0]; if (b && b.days.length > 4) { const i = l.push([b.from < today() ? today() : b.from, b.to, `${b.title}, to ${short(b.to)}`, b.title]) - 1; if (care) on = i; }
   const hs = all('helper'); const whom = [['', 'Everything on the board'], ...adults().filter((p) => p.id !== me).concat(hs).map((p) => [p.id, `Only what ${p.name} is doing`])]; const first = care && hs[0] ? hs[0].id : '';
   H.openSheet('Send the week', `${pickr('bw-who', 'What should it say?', whom, first)}${pickr('bw-when', 'Which days?', l.map((x, i) => [String(i), x[2]]), String(on))}<div class="field" id="bw-msg"><label class="label" for="bw-text">Your message</label><textarea class="textarea" id="bw-text" rows="13"></textarea><p class="hint">Change anything you like before it goes.</p></div><p id="bw-none" class="b-soft" hidden></p><div class="actions"><button type="button" class="btn primary block" data-f="send">${SHARE ? 'Choose who to send it to' : 'Copy the message'}</button></div>`, { full: true, onMount: (b1) => {
     const fill = () => { const [a, z, , what] = l[+$('bw-when').value]; const id = $('bw-who').value; const text = weekText(a, z, id, what); $('bw-text').value = text; $('bw-msg').hidden = !text; $('bw-none').hidden = !!text; $('bw-none').textContent = `${id ? `${get(id).name} isn't down for anything` : 'Nothing is on the board'} for these days.`; b1.querySelector('[data-f="send"]').hidden = !text; };
@@ -898,10 +931,39 @@ function weekForm(care) {
     b1.onclick = async (ev) => { if (ev.target.closest('[data-f="send"]') && await send('Your message', $('bw-text').value.trim(), 'Message copied')) H.closeSheet(); };
   } });
 }
+// Put someone down for one day's drop-off, pick-up or both. For something that repeats, only this day changes.
+async function take({ i, d, k }, w) {
+  await quiet; const ks = k === 'both' ? ['drop', 'pick'] : [k]; const set = Object.fromEntries(ks.map((x) => [x, w])); let undo;
+  if (k === 'run') { const id = `ap-${i}`; const had = get(id); await save(fresh({ ...(had || { id, t: 'run' }), drop: w })); undo = () => save(had ? { ...had, updatedAt: after(id) } : gone({ id, t: 'run' })); } else {
+    const e = (d && get(`${i}-${d}`)) || get(i); if (!e) return; undo = () => save({ ...e, updatedAt: after(e.id) });
+    if (e.t === 'school') { const u = e.week[wd(num(d)) + 1] || {}; const y = { off: false, start: '', end: '', drop: '', pick: '', note: '', ...e.special.find((z) => z.date === d), date: d }; ks.forEach((x) => { y[x] = w === u[x] ? '' : w; }); await save(fresh({ ...e, special: [...e.special.filter((z) => z.date !== d), y] })); } else if (e.repeat) { await save(justDay(e, d, set)); undo = () => usualDay(dayId(e, d)); } else await save(fresh({ ...e, ...set, own: [...e.own, ...ks] }));
+  }
+  const l = k === 'both' ? 'drop-off and pick-up' : k === 'drop' ? 'drop-off' : 'pick-up'; const on = ` on ${short(d)}`; const N = w === me ? 'You' : get(w)?.name;
+  H.toast(k === 'run' ? (N ? `${N}${w === me ? "'re" : ' is'} taking them` : "Who's taking them is still to decide") : N ? `${N}${w === me ? "'re" : ' is'} doing ${l}${on}` : w ? `${l[0].toUpperCase()}${l.slice(1)}${on} is still to decide` : `No ${l} needed${on}`, { label: 'Undo', fn: undo });
+}
+function whoForm({ i, d, k }) {
+  const e = k === 'run' ? appts(d, d).find((a) => a.id === i) : dayList(num(d), []).find((x) => x.id === i); if (!e) return;
+  const cur = k === 'run' ? taking(e) : k === 'both' ? (e.drop === e.pick ? e.drop : '') : e[k]; const at = k === 'pick' ? e.end : e.start; const u = e.school && k !== 'both' ? ((e.school.week[wd(num(d)) + 1] || {})[k] || '') : ''; const own = e.school && (e.school.special.find((y) => y.date === d) || {})[k];
+  const one = (w, name, c) => `<button type="button" class="b-pick" data-f="set" data-w="${w}" aria-pressed="${cur === w}"><i class="${c}"></i><span>${name}</span>${cur === w ? TICK : ''}</button>`;
+  const l = [...adults().sort((a, b) => (b.id === me) - (a.id === me)), ...all('helper')].map((p) => one(p.id, `${esc(p.name)}${p.id === me ? ' <small>You</small>' : u === p.id ? ' <small>The usual</small>' : ''}`, `pc${p.c}`)).join('');
+  H.openSheet(k === 'run' ? `Who's taking ${kidNames()}?` : LIFT[k], `<p class="b-sub">${esc(e.title)}, ${short(d)}${at ? `, ${t12(at)}` : ''}${e.repeat || e.school ? '. Changes this day only.' : ''}</p><div class="b-picks">${l}<button type="button" class="b-pick" data-f="other" aria-expanded="false"><i class="add">+</i><span>Someone else</span></button><div data-new hidden>${fld('bw-name', 'Their name', '', 'text', 'placeholder="Nan, a friend\'s mum"')}<button type="button" class="btn primary block" data-f="add">Choose them</button></div>${one('?', 'Still to decide', 'none')}${k === 'run' || e.school ? '' : one('', 'Not needed', 'nil')}</div>${own && u && own !== u ? `<button type="button" class="btn ghost block mt10" data-f="set" data-w="${u}">Back to the usual, ${esc(u === me ? 'you' : u === '?' ? 'still to decide' : nm(u))}</button>` : ''}<p id="bf-err" class="b-warn" role="alert"></p>`, { onMount: (b) => {
+    b.onclick = async (ev) => {
+      const x = ev.target.closest('[data-f]'); if (!x || x.disabled || again(ev)) return; const f = x.dataset.f;
+      if (f === 'other') { const n = b.querySelector('[data-new]'); n.hidden = !n.hidden; x.setAttribute('aria-expanded', String(!n.hidden)); if (!n.hidden) $('bw-name').focus(); return; }
+      let w = x.dataset.w; if (f === 'add') { const n = $('bw-name').value.trim(); if (!n) { $('bf-err').textContent = 'Add their name.'; return; } const had = [...adults(), ...all('helper')].find((h) => h.name.toLowerCase() === n.toLowerCase()); w = had ? had.id : uid(); if (!had) await save(fresh({ id: w, t: 'helper', name: n, c: 3 + (all('helper').length % 3) })); }
+      tapped(ev); H.closeSheet(); if (w !== cur) await take({ i, d, k }, w);
+    };
+  } });
+}
+// Settling something moves the next one up into its place, so a second tap on the same spot straight after is ignored.
+let tap = { t: 0, x: 0, y: 0 }; const tapped = (ev) => { tap = { t: Date.now(), x: ev.clientX, y: ev.clientY }; };
+const again = (ev) => ev.detail > 0 && Math.abs(Date.now() - tap.t) < 400 && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) < 30;
+const MOVES = ['mine', 'take', 'who', 'seen', 'seenall', 'skip', 'choose', 'goto'];
 const A = {
   week(b) { weekForm(b.dataset.k === 'care'); },
   add() { if (tab === 'todo') form('task', {}); else if (tab === 'docs') form('doc', {}); else form('event', { date: sel, who: kids().map((k) => k.id) }); },
   new(b) { const mine = b.dataset.k === 'me'; form(b.dataset.t, mine ? { kind: 'adult', name: H.myName() } : {}, mine); }, edit(b) { const x = get(b.dataset.i); if (x) form(x.t, x, false, b.dataset.d); },
+  further() { reach += 10; draw(); }, allopen() { allOpen = !allOpen; draw(); },
   pick(b) { sel = b.dataset.d; draw(); }, goto(b) { sel = b.dataset.d; draw(); scrollTo(0, 0); }, today() { sel = today(); draw(); }, mode() { month = !month; opening = month; draw(); opening = false; }, done() { openDone = !openDone; draw(); },
   step(b) { const k = +b.dataset.k; if (month) { let [y, m] = sel.split('-').map(Number); m += k; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } sel = `${y}-${String(m).padStart(2, '0')}-01`; } else sel = str(num(sel) + 7 * k); draw(); },
   seen: (b) => see(b.dataset.i === 'care' ? careNew() : [{ id: b.dataset.i }]), seenall: () => see(news().flatMap((x) => x[0].list || [x[0]])),
@@ -948,14 +1010,8 @@ const A = {
     await save({ ...x, got: { ...x.got, [k]: [Math.max(now(), (o ? o[0] : 0) + 1), on ? me : ''] }, updatedAt: after(id) }); ticked = '';
   },
   skip: (b) => skipDay(b.dataset.i, b.dataset.d),
-  // Take a drop-off or pick-up that's still to decide. For something that repeats, only this day changes.
-  async mine(b) {
-    await quiet; const { i, d, k } = b.dataset; const e = (d && get(`${i}-${d}`)) || get(k === 'run' ? `ap-${i}` : i); if (!e) return; let undo = () => save({ ...e, updatedAt: after(e.id) });
-    if (k === 'run') await save(fresh({ ...e, drop: me }));
-    else if (e.t === 'school') { const y = e.special.find((z) => z.date === d) || { date: d, off: false, start: '', end: '', drop: '', pick: '', note: '' }; await save(fresh({ ...e, special: [...e.special.filter((z) => z.date !== d), { ...y, [k]: me }] })); } else if (e.repeat) { await save(justDay(e, d, { [k]: me })); undo = () => usualDay(dayId(e, d)); } else await save(fresh({ ...e, [k]: me, own: [...e.own, k] }));
-    H.toast(k === 'run' ? "You're taking them" : `You're doing ${k === 'drop' ? 'drop-off' : 'pick-up'}${e.repeat || e.t === 'school' ? ` on ${short(d)}` : ''}`, { label: 'Undo', fn: undo });
-  },
-  view: (b) => view(get(b.dataset.i)), appt(b) { H.openAppt(b.dataset.i); }, taking(b) { const id = `ap-${b.dataset.i}`; form('run', get(id) || { id }); },
+  mine: (b) => take(b.dataset, me), take: (b) => take(b.dataset, b.dataset.w), who(b) { whoForm(b.dataset); },
+  view: (b) => view(get(b.dataset.i)), appt(b) { H.openAppt(b.dataset.i); },
   cal: (b) => H.shareFile(new Blob([ics(get(b.dataset.i))], { type: 'text/calendar' }), 'date.ics', 'text/calendar'),
   async claim(b) {
     const old = get(me) ? me : ''; const go = async (i) => { me = i; was = {}; await kvSet('boardMe', me); await persist(); tab = 'dates'; draw(); scrollTo(0, 0); checkPush().catch(() => {}); }; await go(b.dataset.i);
@@ -1003,7 +1059,7 @@ export async function init(hooks) {
   document.addEventListener('click', async (ev) => {
     const a = ev.target.closest('button[data-area]'); if (a) { setArea(a.dataset.area); return; }
     const t = ev.target.closest('[data-btab]'); if (t) { tab = t.dataset.btab; scrollTo(0, 0); draw(); return; }
-    const b = ev.target.closest('[data-b]'); if (!b || b.disabled) return; const r = A[b.dataset.b](b);
+    const b = ev.target.closest('[data-b]'); if (!b || b.disabled || again(ev)) return; if (MOVES.includes(b.dataset.b)) tapped(ev); const r = A[b.dataset.b](b);
     if (r && r.then) { b.disabled = true; try { await r; } catch (e) { H.toast(e.message || "That didn't work. Try again."); } b.disabled = false; }
   });
   document.addEventListener('change', (ev) => { const w = ev.target.dataset.might; if (w) save(ev.target.dataset.d.split(' ').flatMap((d) => cans(d).filter((x) => x.w === w)).map((x) => fresh({ ...x, a: ev.target.value }))); });

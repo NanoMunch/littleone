@@ -1,5 +1,5 @@
 {
-  "version": "1.54.1",
+  "version": "1.54.2",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -328,6 +328,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.54.1 Tip Top wholemeal bread added, with 2.2 mg of iron a slice from the label. Foods you count, like slices, eggs, sausages and pikelets, now ask how many, in halves, and the number is what was eaten: ½ a slice counts as half a slice. Taking one of your own foods off the list no longer removes its iron from past meals."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.54.2 Steggles tempura nuggets added, counted one by one in halves. The label has no nugget weight or iron, so both are estimates: 20 g and about 0.18 mg of iron each."
     }
   ]
 }

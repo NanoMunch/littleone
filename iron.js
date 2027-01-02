@@ -13,6 +13,8 @@
 // - Sausage and ham (checked 1 January 2027): Canberra Health Services, "Tuckatalk: children and iron" (cooked pork or beef
 //   sausage 1.3-1.6 mg per 100 g, leg ham 0.6 mg per 100 g); Australian Institute of Sport (2 thin beef sausages 1.5 mg).
 // - Tip Top The One Wholemeal (checked 2 January 2027): label lists iron 4.4 mg per serve of 2 slices, 74 g (tiptop.com.au).
+// - Chicken nuggets (checked 2 January 2027): not on the Steggles label. 0.9 mg per 100 g, from published figures of 0.65-1.1 mg for
+//   coated chicken pieces and nuggets (patient.info tables, US frozen nuggets 0.9 mg), times an assumed 20 g a nugget.
 // - Iron medicine and milk: give at least two hours apart (WA Health); give with vitamin C, e.g. orange juice (RCH).
 import { LIMITS, entryNutrients, toUnit, doseShare } from './nutrients.js';
 import { activeOn, slotsFor, isPrn, pairDoses } from './meds.js';
@@ -42,6 +44,7 @@ export const IRON_FOOD = {
   nuts: { mg: 0.5, serve: '1 tbsp spread or 10 nuts' },
   veg: { mg: 0.4, serve: '½ cup' },
   pasta: { mg: 0.3, serve: '½ cup cooked' },
+  nuggets: { mg: 0.18, serve: '1 nugget, about 20 g (estimate)' },
   ham: { mg: 0.3, serve: '2 slices, about 50 g' },
 };
 

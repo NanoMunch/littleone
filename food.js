@@ -37,11 +37,11 @@ export const FOODS = {
   pikelet: { name: 'Pikelet (Coles)', group: 'grains', unit: ['pikelet', 'pikelets'], t: { protein: 1 }, per: [
     { name: 'Energy', amount: '231 kJ' }, { name: 'Protein', amount: '1.8 g' }, { name: 'Fat', amount: '1.1 g' }, { name: 'Carbohydrate', amount: '8.9 g' },
     { name: 'Sugars', amount: '3.6 g' }, { name: 'Fibre', amount: '1.3 g' }, { name: 'Sodium', amount: '88 mg' }] },
-  // Steggles Chicken Nuggets Tempura 1 kg. The label is per 100 g and gives no nugget weight, so these are for ONE nugget at an
-  // ASSUMED 20 g (a fifth of the label). If a nugget is weighed, scale these and the iron in iron.js. Sugars and fibre: "<1 g", left out.
+  // Steggles Chicken Nuggets Tempura 1 kg. The label is per 100 g and gives no nugget weight, so these are for ONE nugget of
+  // 16.8 g: 5 frozen ones weighed 84 g at home (2 January 2027). Sugars and fibre: "<1 g", left out.
   nuggets: { name: 'Nuggets (Steggles tempura)', group: 'protein', unit: ['nugget', 'nuggets'], t: { protein: 1 }, per: [
-    { name: 'Energy', amount: '183.4 kJ' }, { name: 'Protein', amount: '2.12 g' }, { name: 'Fat', amount: '2.66 g' }, { name: 'Saturated fat', amount: '0.3 g' },
-    { name: 'Carbohydrate', amount: '2.88 g' }, { name: 'Sodium', amount: '84 mg' }] },
+    { name: 'Energy', amount: '154 kJ' }, { name: 'Protein', amount: '1.78 g' }, { name: 'Fat', amount: '2.23 g' }, { name: 'Saturated fat', amount: '0.25 g' },
+    { name: 'Carbohydrate', amount: '2.42 g' }, { name: 'Sodium', amount: '70.6 mg' }] },
   // Calbee Harvest Snaps, Original. Values per 20 g serve, from the pack's nutrition panel. No iron is listed on the label.
   harvest: { name: 'Harvest Snaps (original)', group: 'other', t: { fibre: 2, protein: 1 }, per: [
     { name: 'Energy', amount: '356 kJ' }, { name: 'Protein', amount: '3.5 g' }, { name: 'Fat', amount: '3.9 g' }, { name: 'Saturated fat', amount: '0.9 g' },

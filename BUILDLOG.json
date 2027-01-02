@@ -1,5 +1,5 @@
 {
-  "version": "1.54.3",
+  "version": "1.54.4",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -336,6 +336,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.54.3 The Iron today card stays on Today when an iron plan ends, has a day off or is removed, as long as iron has been given in the last 30 days. It can still be switched on or off in Settings, What I track."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.54.4 Steggles nuggets now use a weighed 16.8 g each instead of a 20 g guess, so iron is about 0.15 mg a nugget. Nuggets already logged update too."
     }
   ]
 }

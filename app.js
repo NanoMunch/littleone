@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote, pramMins } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.57.0';
+export const APP_VERSION = '1.58.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -5291,7 +5291,7 @@ async function openSettings() {
       <h3>Privacy</h3>
       <ul class="steps">
         <li>Entries live on this phone${S.sync ? ', and a copy locked with your family passphrase is kept in your private GitHub storage' : ''}.</li>
-        <li>The app can only talk to GitHub. No analytics, ads or tracking.</li>
+        <li>The app can only talk to GitHub${Board.hasRelay() ? ', and to your own notification relay, which can\'t read the messages' : ''}. No analytics, ads or tracking.</li>
         <li>Claude built the app but has no access to your storage or entries.</li>
         <li>PDFs and backup files are made on this phone and only go where you send them.</li>
       </ul>
@@ -5422,7 +5422,7 @@ function openBackup() {
           setBusy(btn, true, 'Locking…');
           try {
             const docs = await Board.packFiles();
-            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me, board: Board.boardData(), boardFiles: docs.files });
+            const data = await Sync.makeBackup(p1, { app: 'littleone', v: 1, at: Date.now(), profile: S.profile, entries: Array.from(S.entries.values()), care: S.care, me: S.me, board: Board.forBackup(), boardFiles: docs.files });
             file = new Blob([JSON.stringify(data)], { type: 'application/json' });
             $('#bk-msg', b).hidden = true;
             $('#bk-ready', b).innerHTML = `<div class="notice ok mt14"><b>Backup ready</b> (${live().length} entries${docs.files.length ? ` and ${docs.files.length} ${docs.files.length === 1 ? 'document' : 'documents'}` : ''}). Save it somewhere safe, such as Files on your phone.</div>${docs.missed ? `<div class="notice warn mt10">${docs.missed} ${docs.missed === 1 ? "document isn't" : "documents aren't"} in this backup, because ${docs.missed === 1 ? "it isn't" : "they aren't"} on this phone or ${docs.missed === 1 ? "it's" : "they're"} too big. ${docs.missed === 1 ? 'It stays' : 'They stay'} in your private storage.</div>` : ''}<button type="button" class="btn dark block" data-act="bk-share">Share or save backup</button>`;
@@ -6443,7 +6443,7 @@ async function init() {
   window.addEventListener('online', () => { if (syncOn()) runSync(); });
   setInterval(() => { if (document.visibilityState === 'visible' && syncOn() && !syncing && Date.now() - S.lastSyncAt > 60000) runSync(); }, 30000);
 
-  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, pdfHow: () => (iosApp() ? PDF_HOW : ''), openAppt: (id) => openApptSheet(id), look: applyDisplay });
+  await Board.init({ profile: () => S.profile, myName: () => S.myName, allowed: () => !isHelper(), device: () => S.deviceId, syncOn, syncError: () => S.syncError, cfg: () => S.sync, schedule: scheduleSync, toast, openSheet, closeSheet, shareFile, pdfHow: () => (iosApp() ? PDF_HOW : ''), openAppt: (id) => openApptSheet(id), look: applyDisplay });
   const setupWasDone = !!(await kvGet('setupDone')); settleSkin();
   if (setupWasDone) { showMain(); return; }
   show(isIOS() && !isStandalone() ? 'install' : 'welcome');

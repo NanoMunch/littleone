@@ -1,8 +1,8 @@
 // Offline support: keeps the app's own files on the phone. It never stores or touches log data,
 // and never caches anything from other sites (requests to GitHub always go straight to the network).
-const VERSION = 'littleone-1.57.0';
+const VERSION = 'littleone-1.58.0';
 const FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'db.js', 'sync.js', 'pdf.js', 'products.js', 'nutrients.js', 'growth.js', 'growthdata.js', 'moves.js', 'me.js', 'meds.js', 'meds-info.js', 'moments.js', 'home.js', 'daylog.js', 'icons.js', 'sick.js', 'food.js', 'holidays.js', 'iron.js', 'ribbon.js', 'board.js', 'board.css', 'demo.js', 'demoseed.js', 'tour.js', 'BUILDLOG.json', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'db.js', 'sync.js', 'pdf.js', 'products.js', 'nutrients.js', 'growth.js', 'growthdata.js', 'moves.js', 'me.js', 'meds.js', 'meds-info.js', 'moments.js', 'home.js', 'daylog.js', 'icons.js', 'sick.js', 'food.js', 'holidays.js', 'iron.js', 'ribbon.js', 'board.js', 'board.css', 'notify.js', 'demo.js', 'demoseed.js', 'tour.js', 'BUILDLOG.json', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png',
   'fonts/fraunces-400.woff', 'fonts/fraunces-italic.woff', 'fonts/dmsans-400.woff', 'fonts/dmsans-600.woff', 'fonts/figtree.woff2', 'fonts/jakarta.woff2', 'fonts/geist-mono.woff2',
   'fonts/fraunces-400.ttf', 'fonts/fraunces-italic.ttf', 'fonts/dmsans-400.ttf', 'fonts/dmsans-600.ttf',
@@ -41,4 +41,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));
+});
+
+// Notifications. The phone has already unlocked the message by the time it gets here. Every one has to be shown, or iPhones switch them off.
+self.addEventListener('push', (event) => {
+  let m = {}; try { m = event.data.json() || {}; } catch (e) { /* shown without the details */ }
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(String(m.title || 'Family board').slice(0, 160), { body: String(m.body || "There's something new for you.").slice(0, 700), icon: 'icons/icon-192.png' }),
+    self.navigator.setAppBadge && m.n > 0 ? self.navigator.setAppBadge(m.n).catch(() => {}) : null,
+    self.clients.matchAll({ type: 'window' }).then((l) => l.forEach((c) => c.postMessage({ push: true }))),
+  ]));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) if (!/[?&]demo/.test(c.url) && c.focus) { c.postMessage({ open: 'board' }); return c.focus(); }
+    return self.clients.openWindow('./?open=board');
+  })());
 });

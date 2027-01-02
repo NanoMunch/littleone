@@ -7,7 +7,7 @@
 //   ciphertext plus the salt needed to derive the key.
 // - Each phone writes only its own file (devices/<deviceId>.json): a full encrypted copy of the log.
 //   Phones read each other's files and merge entry by entry; the most recently changed version wins.
-// - The only network destination is https://api.github.com, using a key limited to the private
+// - This file's only network destination is https://api.github.com, using a key limited to the private
 //   storage repository chosen during setup.
 
 const te = new TextEncoder();
@@ -482,7 +482,7 @@ export async function syncBoard(cfg, hooks) {
   const gh = new GitHubStore(cfg.repo, cfg.token); const key = await importAesKey(cfg.keyRaw);
   const state = Object.assign({ shas: {}, mySha: null, lastHash: '' }, (await hooks.getState()) || {});
   // An older version skips kinds of items it doesn't know. After an update, read every phone's file again to pick them up.
-  const BOARD_KINDS = 4; if (state.kinds !== BOARD_KINDS) state.shas = {};
+  const BOARD_KINDS = 5; if (state.kinds !== BOARD_KINDS) state.shas = {};
   const myFile = `${cfg.deviceId}.json`; const newShas = {}; let mySha = null; let pulled = 0;
   for (const f of await gh.listDir('board')) {
     if (!/^[a-f0-9]+\.json$/.test(f.name)) continue;

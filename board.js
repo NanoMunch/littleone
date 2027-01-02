@@ -4,6 +4,7 @@
 import { kvGet, kvSet, kvDel } from './db.js';
 import { PUBLIC, BREAKS } from './holidays.js';
 import * as Sync from './sync.js';
+import * as Notify from './notify.js';
 import { DEMO } from './demo.js';
 import { cleanAppts, occurrences } from './home.js';
 import { placesOn } from './food.js';
@@ -30,7 +31,8 @@ const away = (s) => { const n = num(s) - num(today()); return n === 0 ? 'today' 
 
 // ---------------- items
 const YMD = /^\d{4}-\d{2}-\d{2}$/; const HM = /^([01]\d|2[0-3]):[0-5]\d$/; const ID = /^[a-z0-9-]{2,60}$/;
-const TYPES = ['event', 'task', 'doc', 'person', 'info', 'run', 'school', 'care', 'can', 'hol', 'helper', 'pack', 'bag'];
+const TYPES = ['event', 'task', 'doc', 'person', 'info', 'run', 'school', 'care', 'can', 'hol', 'helper', 'pack', 'bag', 'phone', 'relay'];
+const RELAY = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/;
 const s = (v, n) => String(v ?? '').slice(0, n);
 const pid = (v) => (v === '?' || ID.test(v || '') ? v : '');
 // One day of something that repeats can be changed by itself. That day gets an item of its own: `of` and `on` say what it stands in for, and `own` lists what's different.
@@ -56,6 +58,8 @@ export function cleanItem(x) {
   if (x.t === 'hol') { if (!YMD.test(x.from || '') || !YMD.test(x.to || '')) return null; Object.assign(o, { title: s(x.title, 80), from: x.from, to: x.to }); }
   if (x.t === 'helper') Object.assign(o, { name: s(x.name, 40), phone: s(x.phone, 30).replace(/[^\d+() -]/g, ''), c: Math.abs(Math.round(+x.c) || 0) % 6 });
   if (x.t === 'run') Object.assign(o, { drop: pid(x.drop) });
+  if (x.t === 'phone') { if (!/^https:\/\/\S+$/.test(x.ep || '') || !ID.test(x.who || '')) return null; Object.assign(o, { who: x.who, ep: s(x.ep, 1500), k: s(x.k, 120), a: s(x.a, 60), pub: s(x.pub, 120) }); } // where one phone gets its notifications
+  if (x.t === 'relay') { if (!RELAY.test(x.url || '')) return null; Object.assign(o, { url: x.url, key: s(x.key, 80), pub: s(x.pub, 120), d: s(x.d, 60) }); } // what hands them on, shared by both parents
   if (x.t === 'pack') { if (!ID.test(x.p || '')) return null; Object.assign(o, { p: x.p, on: YMD.test(x.on || '') ? x.on : '', d: [0, 1, 2, 3, 4, 5].map((k) => s(x.d && x.d[k], 200)) }); } // what to bring to school: d[0] every day, 1 to 5 Monday to Friday. With `on`, extras for that one day
   if (x.t === 'bag') { if (!YMD.test(x.date || '')) return null; const g = Object.entries(x.got && typeof x.got === 'object' ? x.got : {}).filter(([, v]) => Array.isArray(v) && +v[0] > 0).sort().slice(0, 80).map(([k, v]) => [s(k, 280), [+v[0], pid(v[1])]]); Object.assign(o, { date: x.date, got: Object.fromEntries(g) }); } // what's been packed for one day: when, and by whom
   return o;
@@ -83,16 +87,18 @@ let standIns = null; const stood = () => standIns || (standIns = new Set([...ite
 // The same app can be open in two windows. Each re-reads what's stored before it writes, and tells the other when it has.
 const windows = typeof BroadcastChannel === 'function' ? new BroadcastChannel(DEMO ? 'lo-board-demo' : 'lo-board') : null;
 const stale = () => { standIns = null; lists = {}; };
-const persist = async () => { stale(); await kvSet('board', [...items.values()]); await kvSet('boardQ', { up, del, was }); if (windows) windows.postMessage(1); };
+const persist = async () => { stale(); await kvSet('board', [...items.values()]); await kvSet('boardQ', { up, del, was, tell }); if (windows) windows.postMessage(1); };
 const reread = async () => { (await kvGet('board') || []).forEach((x) => { const c = cleanItem(x); if (c) items.set(c.id, mergeItem(items.get(c.id), c)); }); stale(); };
 const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 let quiet = Promise.resolve(); const save = (list, hold) => { const p = save1(list, hold); quiet = p.catch(() => {}); return p; };
-async function save1(list, hold) { await reread(); for (const x of [].concat(list)) { const c = cleanItem(x); if (c) { items.set(c.id, c.got ? mergeItem(items.get(c.id), c) : c); if (c.by === me) delete was[c.id]; } } await persist(); H.schedule(400); if (hold) setTimeout(draw, hold); else draw(); }
+async function save1(list, hold) { await reread(); for (const x of [].concat(list)) { const c = cleanItem(x); if (c) { note(items.get(c.id), c); items.set(c.id, c.got ? mergeItem(items.get(c.id), c) : c); if (c.by === me) delete was[c.id]; } } await persist(); H.schedule(400); if (hold) setTimeout(draw, hold); else draw(); }
 const now = () => Date.now();
 // A change always counts as newer than what it changes, even if this phone's clock is a little behind the other one.
 const after = (id) => Math.max(now(), ((items.get(id) || {}).updatedAt || 0) + 1);
 const fresh = (x) => { const t = after(x.id); return { ...x, by: me, at: t, updatedAt: t, seen: me ? { [me]: t } : {} }; };
 export const boardData = () => [...items.values()];
+export const hasRelay = () => !!get('relay');
+export const forBackup = () => boardData().filter((x) => x.t !== 'phone' && x.t !== 'relay'); // these belong to the phones, not the family's records
 // Backups carry the documents themselves, not only the list of them. Any that were never opened on this phone are fetched first.
 const ROOM = 30 * 1048576;
 export async function packFiles() {
@@ -431,6 +437,65 @@ function careNews() {
   const t = [[n('yes'), 'yes'], [n('no'), "can't"], [n('maybe'), 'not sure']].filter((x) => x[0]).map((x) => `${x[0]} ${x[1]}`).join(', ');
   return [[{ id: 'care', title: 'Holiday care', by: l[0].by, list: l, lines: [t ? `Answered: ${t}` : 'Who has these days changed'] }, ds.length === 1 ? short(ds[0]) : `${ds.length} days, from ${short(ds[0])}`]];
 }
+// ---------------- notifications: what the other parent's phone is told, and when
+let tell = {}; // what's changed here that they haven't been told: how it was before (0 if it's new), and when
+let pushOn = false; let swr = null; let sentAt = 0; let later = 0; let sending = false; let snag = ''; // snag: why the last one didn't get through
+const TOLD = ['event', 'task', 'doc', 'school', 'care', 'can', 'pack'];
+const phones = (w) => all('phone').filter((x) => x.who === w && x.id !== `phone-${H.device()}`);
+const reachable = () => (get('relay') ? adults().filter((p) => p.id !== me && phones(p.id).length) : []);
+// Called for everything saved on this phone. Ticks, skips and undos keep the time an item was last news, so they don't count.
+function note(o, c) {
+  if (!TOLD.includes(c.t) || c.by !== me || tell[c.id] || !reachable().length) return;
+  if (c.deleted ? !o || o.deleted : !c.at || c.at === (o ? o.at : 0)) return;
+  tell[c.id] = [(o && !o.deleted && whole(o)) || 0, now()];
+}
+const as = (id, f) => { const k = me; me = id; try { return f(); } finally { me = k; } }; // the same words the board uses, from the other parent's side
+// One line for each thing, written to the person being told. q marks a question for them.
+function lines(had, from) {
+  const out = []; const say = (text, q, by, check) => out.push({ text, q: !!q, by, check }); const K = kidNames(); const F = get(from) ? get(from).name : 'Someone'; const ids = Object.keys(had);
+  const cares = ids.map(get).filter((x) => x && (x.t === 'care' || x.t === 'can') && x.date >= today()); const open = new Set(asks().map((x) => x.id)); const dates = (l) => ranges(l).join(', ');
+  byWho(cares.filter((x) => open.has(x.id)).sort((a, b) => (a.date < b.date ? -1 : 1)), me).forEach(([w, l]) => { const by = l.map((c) => c.ans).filter(Boolean).sort()[0]; say(`Can ${w ? nm(w) : 'you'} have ${K} on ${when(l).join(', ')}?`, true, by && by >= today() ? by : '', w ? nm(w) : ''); });
+  const g = {}; const add1 = (w, a, know, x) => { const k = [w, a, a === 'maybe' ? know : ''].join('|'); (g[k] = g[k] || []).push(x); };
+  cares.slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach((x) => {
+    if (x.t === 'can') { if (open.has(x.id)) return; if (['yes', 'no', 'maybe'].includes(x.a) && [x.w, x.ask].includes(from)) add1(x.w, x.a, x.know, { d: x.date, w: 1 }); return; }
+    const asked = mine(x); halves(x).forEach((k) => { const a = answer(x, k); if (get(x[k]) && a !== 'wait' && !asked.includes(k)) add1(x[k], a, x.know, { d: x.date, w: x.q ? 0.5 : 1, part: x.q ? (k === 'p' ? 'morning' : 'afternoon') : '' }); });
+  });
+  Object.entries(g).forEach(([k, l]) => { const [w, a, know] = k.split('|'); const N = nm(w); const you1 = w === me; say(a === 'yes' ? `${N} ${you1 ? 'have' : 'has'} ${K} on ${dates(l)}` : a === 'no' ? `${N} can't have ${K} on ${dates(l)}` : `${N} ${you1 ? "aren't" : "isn't"} sure yet about ${dates(l)}${know ? `, will know by ${short(know)}` : ''}`); });
+  const freed = cares.filter((x) => { const o = had[x.id][0]; return x.t === 'care' && o && [o.p, o.q].includes(me) && ![x.p, x.q].includes(me); }).sort((a, b) => (a.date < b.date ? -1 : 1)); if (freed.length) say(`You don't have ${K} on ${dates(freed.map((x) => ({ d: x.date, w: 1 })))} now`);
+  ids.forEach((id) => {
+    const raw = items.get(id); const x = get(id); const o = had[id][0]; if (!raw) return; const diff = (a, b) => { const l = changes(a, b); return l[0] === 'Updated' ? '' : l.join('. '); };
+    if (raw.t === 'event') {
+      if (!x) { if (o && nextOf(o)) say(`${o.title}, ${short(nextOf(o))}: ${o.of && get(o.of) && !get(o.of).skip.includes(o.on) ? 'back to the usual' : 'cancelled'}`); return; }
+      const d = nextOf(x); if (!d) return; const often = { weekdays: 'every weekday', weekly: 'every week', fortnightly: 'every 2 weeks', monthly: 'every month', yearly: 'every year' }[x.repeat]; const head1 = often ? x.title : `${x.title}, ${short(d)}`; const s1 = o || (x.of && get(x.of) ? asDay(get(x.of), x.on) : 0);
+      if (s1) { const t = diff(s1, x); if (t) say(`${head1}: ${t}`); } else say(`New: ${x.title}, ${often ? `${often} from ` : ''}${short(d)}${x.start ? `, ${clock(x)}` : ''}${jobs(x).length ? `. ${jobs(x)[0]}` : ''}`);
+    } else if (raw.t === 'task') {
+      if (!x || x.done || (x.owner && x.owner !== me)) return; const t = o ? diff(o, x) : ''; if (o ? t : true) say(o ? `${x.title}: ${t}` : `${x.owner ? 'A job for you' : 'New job'}: ${x.title}${x.due ? `, by ${short(x.due)}` : ''}`);
+    } else if (raw.t === 'doc') { if (x && !o) say(`New document: ${x.title}`); } else if (raw.t === 'school') {
+      if (!x) say(`${o ? o.title : 'School'}: these school days have been removed`); else if (!o) say(`${x.title}: school days added${x.from ? `, from ${short(x.from)}` : ''}`); else { const t = diff(o, x); if (t) say(`${x.title}: ${t}`); }
+    } else if (raw.t === 'pack' && x && x.on >= today() && x.d[0] && get(x.p) && x.d[0] !== (o ? o.d[0] : '')) say(`${get(x.p).title}, ${short(x.on)}: also bring ${x.d[0]}`);
+  });
+  return { F, out };
+}
+// Title and words for the lock screen. A question comes first, then up to four other things.
+function letter({ F, out }) {
+  const q = out.find((x) => x.q); const rest = out.filter((x) => x !== q); const n = q ? 3 : 4; const more = rest.length > n ? `\nand ${rest.length - n} more` : ''; const list1 = rest.slice(0, n).map((x) => x.text).join('\n') + more;
+  return { title: s(q ? q.text : out.length === 1 ? `From ${F}` : `${out.length} things from ${F}`, 160), body: s(q ? `Asked by ${F}.${q.check ? ` Please check with ${q.check}.` : ''}${q.by ? ` Please answer by ${short(q.by)}.` : ''}${list1 ? `\n${list1}` : ''}` : list1, 700), n: out.length };
+}
+// The first thing goes straight away. Anything in the two minutes after that waits and goes together, or as soon as the app is put away.
+const WAIT = 120000;
+async function flush(all1) {
+  const old = now() - 2 * 864e5; let ids = Object.keys(tell); ids.filter((id) => tell[id][1] < old).forEach((id) => delete tell[id]); ids = Object.keys(tell); const r = get('relay'); const to = reachable();
+  if (DEMO || !ids.length || sending || !me) return; if (!r || !to.length) { tell = {}; await persist(); return; }
+  if (!all1 && now() - sentAt < WAIT) { clearTimeout(later); later = setTimeout(() => flush(true), WAIT - (now() - sentAt)); return; }
+  sending = true; const had = { ...tell }; let bad = '';
+  try {
+    for (const p of to) {
+      const mine1 = me; const l = as(p.id, () => lines(had, mine1)); if (!l.out.length) continue; const m = letter(l);
+      for (const ph of phones(p.id)) { const c = await Notify.post(r, ph, m); if (c === 404 || c === 410) { items.set(ph.id, cleanItem(gone(ph))); H.schedule(400); } else if (c === 0) bad = 'offline'; else if (c >= 300) bad = c > 1000 ? 'relay' : `${c}`; else sentAt = now(); }
+    }
+    if (bad !== 'offline') ids.forEach((id) => { if (tell[id] === had[id]) delete tell[id]; }); snag = bad === 'offline' ? snag : bad; await persist(); // with no internet it all waits for next time
+  } finally { sending = false; }
+}
 const terms = () => (get('vic27-0') || today() > '2027-12-17' ? '' : `<div class="b-box"><h2>Add the 2027 term dates</h2><p>For Victorian government schools. Students start Thursday 28 January. Preps often start later or on shorter days, so check with your school.</p><div class="b-row">${btn('terms', 'Add term dates', '', 'main')}<a href="https://www.vic.gov.au/school-term-dates-and-holidays-victoria" target="_blank" rel="noopener noreferrer">See the source</a></div></div>`);
 
 // Sleeps until your child's first day, then until the next school holidays once they're close.
@@ -464,7 +529,7 @@ function drawDates() {
   put('b-body', `${stuckBox()}${askBox()}
   <h2>${sel === today() ? 'Today, ' : ''}${long(sel)}</h2>${PUBLIC[sel] ? `<p class="b-soft">${PUBLIC[sel]}, public holiday</p>` : ''}${places.map((p) => `<p class="b-soft">${esc(p.name)}${p.start ? `, ${t12(p.start)}${p.end ? ` to ${t12(p.end)}` : ''}` : ''}</p>`).join('')}
   ${careLine(sel)}${ev.filter((e) => e.school && !e.off).map((e) => { const o = ['drop', 'pick'].filter((k) => open1(e[k])).map((k) => offer(e, k, sel)).join(''); return schoolHands(e) + (o ? `<div class="b-row b-lifts">${o}</div>` : ''); }).join('')}${shown === sel ? bg : ''}${ev.map((e) => card(e, sel)).join('')}${due.map(task).join('')}${ev.length + due.length ? '' : `<p class="b-soft">Nothing else on the board for this day.</p>`}${shown === sel ? '' : bg}${sel === today() ? sleeps() : ''}
-  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${careBox()}${soon.length ? `<div class="b-row sp"><h2>Coming up</h2>${btn('week', 'Send the week', '', 'txt')}</div>${soon.map(([e, d], i) => card(e, d, i && soon[i - 1][1] === d ? 'again' : true)).join('')}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
+  ${nw.length ? `<div class="b-box"><div class="b-row sp"><h2>New for you</h2>${nw.length > 1 ? btn('seenall', 'Got them all', '', 'main') : ''}</div><ul class="b-new">${nw.map(([x, l]) => `<li><span><b>${esc(x.title)}</b><br><span class="b-soft">${esc(l)}, from ${esc(nm(x.by))}</span>${(x.lines || (x.t ? told(x) : [])).map((t) => `<br><span class="b-chg">${esc(t)}</span>`).join('')}</span>${btn('seen', 'Got it', `data-i="${x.id}"`)}</li>`).join('')}</ul></div>` : ''}${nudgeBox()}${careBox()}${soon.length ? `<div class="b-row sp"><h2>Coming up</h2>${btn('week', 'Send the week', '', 'txt')}</div>${soon.map(([e, d], i) => card(e, d, i && soon[i - 1][1] === d ? 'again' : true)).join('')}` : ''}${all('school').length ? '' : schoolBox()}${terms()}`);
 }
 const stuckBox = () => { const e = stuck(); if (!e) return ''; const o = adults().filter((p) => p.id !== me).map((p) => p.name).join(' and ') || 'the other phone'; return `<div class="b-box b-stuck"><h2>Changes aren't reaching ${esc(o)}</h2><p>${esc(e.message)}</p><p class="b-soft">Everything is still saved on this phone.</p><div class="b-row">${btn('retry', 'Try again', '', 'main')}${btn('settings', 'Open settings')}</div></div>`; };
 const schoolBox = () => `<div class="b-box"><h2>School days and times</h2><p>Set the usual week, then any shorter days or days off while they ease in.</p>${btn('school', 'Set up school days', '', 'main')}</div>`;
@@ -486,12 +551,64 @@ function drawFamily() {
   put('b-body', `<div class="b-row sp"><h2>Who's who</h2></div><div class="b-row">${btn('new', 'Add a person', 'data-t="person"')}${btn('new', 'Add a helper not in the app', 'data-t="helper"')}</div>${people().map((p) => `<div class="b-line"><span>${chip(p.id)} <span class="b-soft">${p.id === me ? 'This phone' : p.kind === 'adult' ? 'Adult' : 'Child'}</span></span><span class="b-row">${p.kind === 'adult' && p.id !== me ? btn('claim', DEMO ? `See it as ${esc(p.name)}` : 'This is me', `data-i="${p.id}"`, 'txt') : ''}${btn('edit', 'Edit', `data-i="${p.id}"`)}</span></div>`).join('')}${all('helper').map((h) => `<div class="b-line"><span>${chip(h.id)} <span class="b-soft">Not in the app</span>${h.phone ? `<br><a href="tel:${esc(h.phone.replace(/[^\d+]/g, ''))}">${esc(h.phone)}</a>` : ''}</span>${btn('edit', 'Edit', `data-i="${h.id}"`)}</div>`).join('')}
   <div class="b-row sp"><h2>Good to know</h2>${btn('new', 'Add a detail', 'data-t="info"')}</div>${all('info').sort((a, b) => a.at - b.at).map((x) => `<div class="b-line"><span><span class="b-soft">${esc(x.label)}</span><br><b class="b-pre">${esc(x.value)}</b></span>${btn('edit', 'Edit', `data-i="${x.id}"`)}</div>`).join('') || '<p class="b-soft">Bell times, teacher, classroom, office number: the things you both get asked.</p>'}
   <div class="b-row sp"><h2>School days</h2>${btn('school', all('school').length ? 'Add another' : 'Set up')}</div>${all('school').map((p) => { const c = p.special.filter((y) => y.date >= today() && !swapOnly(p, y)); return `<div class="b-line"><span><b>${esc(p.title)}</b><br><span class="b-soft">Usually ${t12(p.start)} to ${t12(p.end)}, from ${p.from ? short(p.from) : 'no date yet'}${c.length ? `. ${c.length} ${c.length === 1 ? 'day' : 'days'} with different times` : ''}</span></span><span class="b-row">${btn('packlist', 'Bag list', `data-i="${p.id}"`, 'txt')}${btn('school', 'Edit', `data-i="${p.id}"`)}</span></div>`; }).join('') || '<p class="b-soft">Usual days and times, plus shorter days while they ease in.</p>'}
+  <h2>Notifications</h2>${notices()}
   <h2>Open Little One on</h2><p class="b-soft">Just for this phone.</p><div class="b-row">${[['journal', 'Journal'], ['board', 'Family board']].map(([k, l]) => `<button type="button" class="b-btn" data-b="start" data-k="${k}" aria-pressed="${st === k}">${l}</button>`).join('')}</div>${terms()}`);
+}
+// Whether this phone can show notifications, and whether it's set to.
+const able = () => !!swr && 'PushManager' in window && 'Notification' in window; const blocked = () => 'Notification' in window && Notification.permission === 'denied';
+const myPhone = () => (pushOn ? get(`phone-${H.device()}`) : null); let nudge = true;
+const partner = () => esc(adults().filter((p) => p.id !== me).map((p) => p.name).join(' or ') || 'your partner');
+function notices() {
+  const o = adults().filter((p) => p.id !== me); const r = get('relay'); const show = btn('pushshow', 'Show me one'); const why = `<p>This phone can tell you when ${partner()} adds something, changes a day or needs an answer, even with Little One closed.</p>`;
+  if (DEMO || !r) return `${why}<div class="b-row">${btn('pushset', DEMO ? 'What setting it up takes' : 'Set up')}${show}</div>`;
+  const them = o.map((p) => `<p class="b-soft">${esc(p.name)}: ${phones(p.id).length ? 'on' : 'not turned on yet'}</p>`).join(''); const oops = snag ? `<p class="b-warn">The last one didn't get through. ${snag === 'relay' ? "The relay isn't answering properly. Check it under Set up." : `Apple or Google turned it down (${snag}). Turn notifications off and on again on ${partner()}'s phone.`}</p>` : '';
+  if (myPhone()) return `<p><b>On for this phone</b></p>${them}${oops}<div class="b-row">${btn('pushtest', 'Send a test')}${btn('pushoff', 'Turn off')}${btn('pushset', 'Set up again', '', 'txt')}</div>`;
+  if (!able()) return `${why}<p class="b-soft">This browser can't do it. On an iPhone, open Little One from its Home Screen icon. It needs iOS 16.4 or later.</p>${them}`;
+  return `${why}${blocked() ? '<p class="b-warn">Notifications are blocked for Little One on this phone. On an iPhone, go to Settings, Notifications, Little One, and allow them.</p>' : ''}<div class="b-row">${btn('pushon', 'Turn on for this phone', '', 'main')}${show}</div>${them}${oops}`;
+}
+const nudgeBox = () => (nudge && !DEMO && get('relay') && !pushOn && able() && !blocked() ? `<div class="b-box"><h2>Let this phone tell you</h2><p>When ${partner()} adds something or needs an answer, even with Little One closed.</p><div class="b-row">${btn('pushon', 'Turn on', '', 'main')}${btn('pushno', 'Not now')}</div></div>` : '');
+// Keep this phone's address current. Phones change it now and then, and a new relay key needs a new one.
+async function checkPush() {
+  if (DEMO || !('serviceWorker' in navigator)) return; if (!swr) { swr = await navigator.serviceWorker.ready; if (area === 'board') draw(); } const r = get('relay'); if (!pushOn || !r || !able() || !me) return;
+  try {
+    let sub = await swr.pushManager.getSubscription(); const x = get(`phone-${H.device()}`);
+    if (sub && x && x.ep === sub.endpoint && x.pub === r.pub && x.who === me) return;
+    if (sub && (!x || x.pub !== r.pub)) { await sub.unsubscribe(); sub = null; } if (!sub) sub = await swr.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Notify.un64(r.pub) }); await keepPhone(sub, r);
+  } catch { if (Notification.permission === 'granted') return; pushOn = false; await kvDel('boardPush'); const x = get(`phone-${H.device()}`); if (x) await save(gone(x)); else draw(); } // no internet: next time. Otherwise it has been switched off in the phone's own settings
+}
+async function keepPhone(sub, r) { const j = sub.toJSON(); const id = `phone-${H.device()}`; await save({ id, t: 'phone', who: me, ep: j.endpoint, k: j.keys.p256dh, a: j.keys.auth, pub: r.pub, by: me, at: 0, updatedAt: after(id) }); }
+const count = (n) => { if (!pushOn || !navigator.setAppBadge) return; (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); if (area === 'board' && document.visibilityState === 'visible' && swr && swr.getNotifications) swr.getNotifications().then((l) => l.forEach((x) => x.close())).catch(() => {}); };
+// What one looks like, made from what's really on the board.
+function sample() {
+  const o = adults().find((p) => p.id !== me); if (!o) return { title: 'Family board', body: "There's something new for you." }; const q = asks(); const x = q.length ? q : all('event').filter((e) => nextOf(e)).slice(0, 1);
+  const l = lines(Object.fromEntries(x.map((y) => [y.id, [0, 0]])), o.id); return l.out.length ? letter(l) : { title: `From ${o.name}`, body: `${o.name} added something to the Family board.` };
+}
+function banner(m) {
+  const had = $('b-note'); if (had) had.remove(); const e = document.createElement('button'); e.type = 'button'; e.id = 'b-note'; e.innerHTML = `<img src="icons/icon-192.png" alt=""><span><b>${esc(m.title)}</b><small>now</small><span>${esc(m.body)}</span></span>`;
+  document.body.append(e); const go = () => { e.classList.add('off'); setTimeout(() => e.remove(), calm() ? 0 : 300); }; const t = setTimeout(go, 7000); e.onclick = () => { clearTimeout(t); go(); openBoard(); };
+}
+const openBoard = () => { tab = 'dates'; sel = today(); month = false; setArea('board'); };
+const tidyUrl = (v) => { let u = String(v || '').trim().toLowerCase(); if (u && !/^https?:/.test(u)) u = `https://${u}`; try { u = new URL(u).origin.replace(/^http:/, 'https:'); } catch { return ''; } return RELAY.test(u) ? u : ''; };
+async function relayForm() {
+  const now1 = get('relay'); let key = (await kvGet('boardRelayKey')) || (now1 && now1.key) || Sync.randomId(18); if (!DEMO) await kvSet('boardRelayKey', key); else key = 'only-made-in-the-real-app'; const code = Notify.relayCode(key, location.origin === 'null' ? 'https://example.com' : location.origin);
+  H.openSheet('Set up notifications', `<p>Apple won't take a notification straight from an app like this one, so it needs a small relay to hand it on. You set it up once, for both phones, and it's easiest on a computer. It's free, it's yours, and it can't read the messages.</p>
+  <ol class="b-steps"><li><b>Make a free account</b> with Cloudflare, which runs the relay. <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener noreferrer">Open Cloudflare</a></li><li>In <b>Workers &amp; Pages</b>, create an application, start from <b>Hello World</b>, and press <b>Deploy</b>.</li><li>Press <b>Edit code</b>, delete what's there, paste this in, and press <b>Deploy</b> again.<div class="b-row">${`<button type="button" class="b-btn" data-f="copy">Copy the code</button>`}${SHARE ? '<button type="button" class="b-btn" data-f="share">Send it to your computer</button>' : ''}</div><details><summary>See the code</summary><pre class="b-code" tabindex="0" aria-label="The code to paste">${esc(code)}</pre></details></li><li>Copy the address that ends in <b>workers.dev</b> and paste it here.${fld('br-url', 'Address', now1 ? now1.url : '', 'url', 'placeholder="little-one.yourname.workers.dev" autocapitalize="off" spellcheck="false"')}</li></ol>
+  <p id="bf-err" class="b-warn" role="alert"></p><div class="actions"><button type="button" class="btn primary block" data-f="save" ${DEMO ? 'disabled' : ''}>${DEMO ? 'Only works in the real app' : 'Check it and save'}</button></div>${now1 ? '<button type="button" class="btn danger block mt10" data-f="del">Stop notifications on every phone</button>' : ''}`, { full: true, onMount: (b) => {
+    b.onclick = async (ev) => {
+      const x = ev.target.closest('[data-f]'); if (!x || x.disabled) return; const f = x.dataset.f; const err = $('bf-err');
+      if (f === 'copy') { try { await navigator.clipboard.writeText(code); H.toast('Code copied'); } catch { b.querySelector('details').open = true; H.toast('Press and hold the code to copy it'); } return; }
+      if (f === 'share') { try { await navigator.share({ text: code }); } catch { /* closed */ } return; }
+      if (f === 'del') { await save([gone(now1), ...all('phone').map(gone)]); pushOn = false; await kvDel('boardPush'); H.closeSheet(); H.toast('Notifications are off on every phone'); return; }
+      const url = tidyUrl($('br-url').value); if (!url) { err.textContent = 'Paste the whole address. It ends in workers.dev.'; return; } x.disabled = true; x.textContent = 'Checking…'; err.textContent = '';
+      const a = await Notify.check(url, key); x.disabled = false; x.textContent = 'Check it and save'; if (a !== 'ok') { err.textContent = a === 'key' ? "That relay is running, but with different code. Copy the code again, paste all of it, and press Deploy." : "Nothing answered there. Check the address, and that you pressed Deploy after pasting the code."; return; }
+      snag = ''; const k = now1 && now1.pub ? { pub: now1.pub, d: now1.d } : await Notify.newKeys(); await save({ id: 'relay', t: 'relay', url, key, ...k, by: me, at: 0, updatedAt: after('relay') }); await kvDel('boardRelayKey'); H.closeSheet(); H.toast('The relay works. Now turn it on for this phone'); tab = 'family'; draw();
+    };
+  } });
 }
 const startSide = () => { try { return localStorage.getItem('lo-start') === 'board' ? 'board' : 'journal'; } catch { return 'journal'; } };
 
 function draw() {
-  const n = people().length ? news().length + (asks().some(due) ? 1 : 0) : 0; const dot = $('b-dot'); if (dot) dot.hidden = !n;
+  const n = people().length ? news().length + (asks().some(due) ? 1 : 0) : 0; count(n); const dot = $('b-dot'); if (dot) dot.hidden = !n;
   const sw = document.querySelector('button[data-area="board"]'); if (sw) sw.setAttribute('aria-label', n ? `Family board, ${n} new` : 'Family board');
   if (area !== 'board') return;
   const ready = people().length && get(me); $('b-tabs').hidden = !ready;
@@ -765,6 +882,14 @@ const A = {
     await save({ ...t, done: !t.done, doneBy: me, doneAt: at, updatedAt: at }, show ? 520 : 0);
     if (!t.done) H.toast('Done', { label: 'Undo', fn: () => save({ ...get(t.id), done: false, updatedAt: after(t.id) }) });
   },
+  pushset: () => relayForm(), pushshow: () => banner(sample()), async pushno() { nudge = false; await kvSet('boardPushNo', 1); draw(); },
+  async pushon() {
+    const r = get('relay'); if (!r || !swr) return; let sub; // asked for first thing, because phones only allow it straight after a tap
+    try { sub = await swr.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Notify.un64(r.pub) }); } catch { if (blocked()) { draw(); throw new Error('Notifications are blocked for Little One on this phone.'); } throw new Error("That didn't turn on. Close Little One, open it again and try once more."); }
+    pushOn = true; await kvSet('boardPush', 1); await keepPhone(sub, r); H.toast('Notifications are on for this phone');
+  },
+  async pushoff() { pushOn = false; await kvDel('boardPush'); try { const sub = swr && await swr.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch { /* already gone */ } const x = get(`phone-${H.device()}`); if (x) await save(gone(x)); else draw(); H.toast('Notifications are off for this phone'); },
+  async pushtest() { const c = await Notify.post(get('relay'), get(`phone-${H.device()}`), { title: 'It works', body: 'Little One can reach this phone.', n: 0 }); snag = c === 201 || c === 0 ? '' : c > 1000 ? 'relay' : `${c}`; draw(); H.toast(c === 201 ? 'On its way. It should arrive in a few seconds' : c === 0 ? "Couldn't reach the relay. Check your internet and try again" : c > 1000 ? "The relay isn't answering properly. Check it under Set up again" : `Apple or Google turned it down (${c}). Turn notifications off and on again`); },
   packlist(b) { packForm(get(b.dataset.i)); },
   async pack(b) {
     await quiet; const { d, k } = b.dataset; const id = `bag-${d}`; const x = get(id) || { id, t: 'bag', date: d, by: me, at: 0, seen: {}, got: {} }; const o = x.got[k]; const on = !(o && o[1]); ticked = on ? k : '';
@@ -781,7 +906,7 @@ const A = {
   view: (b) => view(get(b.dataset.i)), appt(b) { H.openAppt(b.dataset.i); }, taking(b) { const id = `ap-${b.dataset.i}`; form('run', get(id) || { id }); },
   cal: (b) => H.shareFile(new Blob([ics(get(b.dataset.i))], { type: 'text/calendar' }), 'date.ics', 'text/calendar'),
   async claim(b) {
-    const old = get(me) ? me : ''; const go = async (i) => { me = i; was = {}; await kvSet('boardMe', me); await persist(); tab = 'dates'; draw(); scrollTo(0, 0); }; await go(b.dataset.i);
+    const old = get(me) ? me : ''; const go = async (i) => { me = i; was = {}; await kvSet('boardMe', me); await persist(); tab = 'dates'; draw(); scrollTo(0, 0); checkPush().catch(() => {}); }; await go(b.dataset.i);
     if (old && old !== me) H.toast(`This phone is now ${get(me).name}'s`, { label: 'Undo', fn: () => go(old) });
   }, retry() { H.schedule(0); }, settings() { const b = $('open-settings'); if (b) b.click(); },
   school(b) { schoolForm(b.dataset.i ? get(b.dataset.i) : null); }, oneday(b) { dayForm(get(b.dataset.i), b.dataset.d); },
@@ -812,15 +937,17 @@ export async function sync(cfg) {
   for (const f of del.slice()) { try { await Sync.dropDoc(cfg, f); del = del.filter((x) => x !== f); await persist(); } catch (e) { trouble = trouble || e; break; } }
   await Sync.syncBoard(cfg, { getState: () => kvGet('boardSync'), setState: (v) => kvSet('boardSync', v), merge: mergeBoard,
     snapshot: () => [...items.values()].filter((x) => !(x.t === 'doc' && up.includes(x.id))) }); // a document is announced only once its file is there
-  checked = true; if (!trouble) okAt = now(); draw(); if (trouble) throw trouble;
+  checked = true; if (!trouble) okAt = now(); draw(); if (trouble) throw trouble; flush(false).catch(() => {}); checkPush().catch(() => {});
 }
 export const redraw = () => { if (H) draw(); };
 export const busy = () => picked.size > 0; // part way through choosing days
 export async function resetSync() { await kvDel('boardSync'); checked = false; up = all('doc').map((d) => d.id); await persist(); }
 export async function init(hooks) {
   H = hooks; (await kvGet('board') || []).forEach((x) => { const c = cleanItem(x); if (c) items.set(c.id, c); });
-  me = (await kvGet('boardMe')) || ''; const queue = async () => { const Q = (await kvGet('boardQ')) || {}; up = Q.up || []; del = Q.del || []; was = Q.was || {}; }; await queue(); if (windows) windows.onmessage = async () => { await queue(); await reread(); draw(); }; checked = !!(await kvGet('boardSync'));
-  if (DEMO && !items.size) await seed();
+  me = (await kvGet('boardMe')) || ''; const queue = async () => { const Q = (await kvGet('boardQ')) || {}; up = Q.up || []; del = Q.del || []; was = Q.was || {}; tell = Q.tell || {}; }; await queue(); if (windows) windows.onmessage = async () => { await queue(); await reread(); draw(); }; checked = !!(await kvGet('boardSync'));
+  if (DEMO && !items.size) await seed(); pushOn = !!(await kvGet('boardPush')); nudge = !(await kvGet('boardPushNo'));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true).catch(() => {}); else draw(); });
+  if (!DEMO && 'serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (ev) => { if (!ev.data) return; if (ev.data.open === 'board') openBoard(); if (ev.data.open === 'board' || ev.data.push) H.schedule(0); });
   document.addEventListener('click', async (ev) => {
     const a = ev.target.closest('button[data-area]'); if (a) { setArea(a.dataset.area); return; }
     const t = ev.target.closest('[data-btab]'); if (t) { tab = t.dataset.btab; scrollTo(0, 0); draw(); return; }
@@ -830,7 +957,7 @@ export async function init(hooks) {
   document.addEventListener('change', (ev) => { const w = ev.target.dataset.might; if (w) save(ev.target.dataset.d.split(' ').flatMap((d) => cans(d).filter((x) => x.w === w)).map((x) => fresh({ ...x, a: ev.target.value }))); });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'b-q') { q = ev.target.value; drawDocs(); } });
   setInterval(() => { const t = today(); if (t !== lastDay || am !== early()) { if (sel === lastDay) sel = t; lastDay = t; am = early(); draw(); } }, 30000);
-  setArea(startSide());
+  setArea(startSide()); if (/[?&]open=board(&|$)/.test(location.search)) { openBoard(); history.replaceState(null, '', './'); } checkPush().catch(() => {});
 }
 // Demo only: a made-up family, with a few things the other parent hasn't seen yet.
 async function seed() {

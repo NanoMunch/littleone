@@ -1,5 +1,5 @@
 {
-  "version": "1.57.0",
+  "version": "1.58.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -352,6 +352,10 @@
     {
       "date": "2026-12-25",
       "notes": "1.57.0 Change just one week of something that repeats, or every week. Anything still to decide has an I'll do it button, and it only takes that day. Tomorrow's bag shows what to pack for school, swimming and the rest, and either of you can tick it off. Send the week turns the days ahead into a message for your partner, or for someone who isn't in the app."
+    },
+    {
+      "date": "2026-12-26",
+      "notes": "1.58.0 Notifications for the Family board. Once one parent has set up the relay, each phone can turn them on in one tap, and it tells you when the other parent adds something, changes a day or needs an answer, even with Little One closed. Each message is locked on one phone for the other, so nothing in between can read it. They're off unless you set them up, under Family."
     }
   ]
 }

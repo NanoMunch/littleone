@@ -13,6 +13,7 @@ A private daily log of a child's health and wellbeing, for two parents on two ph
   the parents' log is ever written to the family repository.
 - Family board: dates, drop-off and pick-up, school days, what to bring, jobs, details and documents for both parents. It syncs in its own
   files in the same private repository (`board/` and `board-docs/`), locked with the same passphrase, apart from the log.
+  Words pasted in from a letter or an email are searched for dates on the phone itself.
 - PDF reports are generated on the phone with [jsPDF](https://github.com/parallax/jsPDF) (MIT, see `vendor/`).
 - Fonts: Fraunces and DM Sans (SIL Open Font License, see `fonts/`).
 - Notifications (off unless a parent sets them up): each message is locked on one parent's phone for the other's (RFC 8291) and

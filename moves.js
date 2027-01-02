@@ -11,11 +11,15 @@ export function moveTargets(ageMo) {
   return { band: 'school', moving: 60, energetic: 60, outdoors: 60, screenMax: 120, sleep: [9, 11], label: 'ages 5 to 12' };
 }
 
-// entries: activity entries { kind: 'outdoors' | 'play', mins }. Returns minutes per kind for one date.
+// Minutes of an outdoor entry spent in the pram (never more than the entry itself).
+export const pramMins = (e) => (e && e.kind === 'outdoors' ? Math.min(Math.max(0, +e.mins || 0), Math.max(0, +e.pram || 0)) : 0);
+// entries: activity entries { kind: 'outdoors' | 'play', mins, pram? }. Returns minutes per kind for one date.
 export function moveTotals(entries, date) {
   const t = { outdoors: 0, play: 0 };
   for (const e of entries) if (e.date === date && (e.kind === 'outdoors' || e.kind === 'play')) t[e.kind] += Math.max(0, +e.mins || 0);
-  t.moving = t.outdoors + t.play;
+  // Time outside sitting in the pram is still outdoors, but it isn't moving.
+  t.pram = entries.reduce((n, e) => n + (e.date === date ? pramMins(e) : 0), 0);
+  t.moving = t.outdoors - t.pram + t.play;
   return t;
 }
 

@@ -17,10 +17,10 @@ import { WITH_KINDS, PORTIONS, EAT_LEVELS, cleanWith, eatLevel, meals as mealsOf
 import { EFFECTS, DAY_NAMES, retestInfo, reminderIcs, slotsFor, cleanPlans, mergePlans, activeOn, isPrn, doseId, todayRows, cleanItem, sameNutrient, adherence, changePoints, beforeAfter, missedLink, effectCounts } from './meds.js';
 import { listedFor } from './meds-info.js';
 import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, planIron, isIronPlan, foodIron, ironDay, ironSummary } from './iron.js';
-import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
+import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote, pramMins } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.54.4';
+export const APP_VERSION = '1.55.0';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -490,7 +490,7 @@ async function saveActivity(e) {
 }
 function newActivity(f) {
   const now = Date.now();
-  return { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'activity', title: '', notes: '', sev: 0, src: f.src || 'parent', srcName: f.srcName || S.myName || 'Me', kind: f.kind, mins: f.mins, date: f.date, time: f.time || '', end: f.end || '', tod: todOf(f.time) };
+  return { id: Sync.randomId(12), createdAt: now, updatedAt: now, by: S.myName || '', byDev: S.deviceId, cat: 'activity', title: '', notes: '', sev: 0, src: f.src || 'parent', srcName: f.srcName || S.myName || 'Me', kind: f.kind, mins: f.mins, date: f.date, time: f.time || '', end: f.end || '', tod: todOf(f.time), pram: f.pram || undefined };
 }
 async function deleteActivity(e) { await saveActivity({ id: e.id, deleted: true, updatedAt: Date.now(), by: S.myName || '' }); }
 function actTargets() { return moveTargets(ageMonths(S.profile.childBirth, today())); }
@@ -505,15 +505,15 @@ export function renderActivityCard() {
   let targets = '';
   if (tg) {
     targets = (tg.band === 'school'
-      ? bar('Active', tot.moving, tg.moving, 'Moderate to vigorous activity: outdoors and active play together.')
-      : bar('Moving about', tot.moving, tg.moving, 'Outdoors and active play together, spread through the day.')
+      ? bar('Active', tot.moving, tg.moving, 'Moderate to vigorous activity: outdoors and active play together, not time in the pram.')
+      : bar('Moving about', tot.moving, tg.moving, 'Outdoors and active play together, spread through the day. Time in the pram isn\'t counted.')
         + (tg.band === 'toddler' ? '' : bar('Energetic play', tot.play, tg.energetic, 'Running, jumping, climbing: puffing a bit.')))
       + bar('Outdoors', tot.outdoors, tg.outdoors, 'A suggestion, not an official guideline.');
   } else if (!S.profile.childBirth) targets = '<p class="hint">Set your child\'s birth month in Settings to see daily targets.</p>';
   const nudge = tg ? moveNudge(tg, tot, new Date().getHours()) : '';
   const quick = (k) => `<div class="act-row"><span class="act-name"><span aria-hidden="true">${ACT_KINDS[k].em}</span> ${ACT_KINDS[k].label}${tot[k] ? ` <small>${min(tot[k])} today</small>` : ''}</span>
-    <span class="act-btns">${[10, 30, 60].map((m) => `<button type="button" class="chip" data-actq="${k}:${m}">+${m}</button>`).join('')}<button type="button" class="chip" data-actother="${k}">Other</button></span></div>`;
-  const rows = todays.map((e) => `<button type="button" class="time-row" data-actedit="${esc(e.id)}"><span><b>${ACT_KINDS[e.kind].em} ${ACT_KINDS[e.kind].label}</b><small>${esc(srcLabel(e))}${e.time ? ` · ${esc(fmtTime(e.time))}${e.end ? ` to ${esc(fmtTime(e.end))}` : ''}` : ''}</small></span><span class="dur">${e.mins ? min(e.mins) : 'some'}</span></button>`).join('');
+    <span class="act-btns">${[10, 30, 60].map((m) => `<button type="button" class="chip" data-actq="${k}:${m}">+${m}</button>`).join('')}<button type="button" class="chip" data-actother="${k}">Other</button>${k === 'outdoors' ? '<button type="button" class="chip" data-actother="outdoors" data-actpram="1">In the pram</button>' : ''}</span></div>`;
+  const rows = todays.map((e) => `<button type="button" class="time-row" data-actedit="${esc(e.id)}"><span><b>${ACT_KINDS[e.kind].em} ${ACT_KINDS[e.kind].label}</b><small>${pramMins(e) ? `${pramMins(e) < e.mins ? `${min(pramMins(e))} in the pram` : 'In the pram'} · ` : ''}${esc(srcLabel(e))}${e.time ? ` · ${esc(fmtTime(e.time))}${e.end ? ` to ${esc(fmtTime(e.end))}` : ''}` : ''}</small></span><span class="dur">${e.mins ? min(e.mins) : 'some'}</span></button>`).join('');
   const sum = tot.moving || tot.outdoors ? [tot.outdoors ? `${min(tot.outdoors)} outdoors` : '', tot.play ? `${min(tot.play)} active play` : ''].filter(Boolean).join(' · ') + (tg ? ` · ${Math.round(tot.moving)} of ${Math.round(tg.moving)} min moving` : '') : 'Nothing yet';
   box.innerHTML = foldCard('activity', 'Outdoors and active play', sum, `${targets}
     ${nudge ? `<p class="outlook-tip"><b>Might help:</b> ${esc(nudge)}</p>` : ''}
@@ -524,7 +524,7 @@ export function renderActivityCard() {
     const b = ev.target.closest('button'); if (!b) return;
     const refresh = () => { renderActivityCard(); renderOutlook(); if (S.tab === 'insights') renderInsights(); };
     if (b.dataset.actq) { const [k, m] = b.dataset.actq.split(':'); await saveActivity(newActivity({ kind: k, mins: +m, date: today(), time: '' })); refresh(); toast(`Added ${m} min`, { label: 'Undo', fn: async () => { const last = activityEntries().filter((e) => e.byDev === S.deviceId && e.kind === k && e.mins === +m).sort((a, c) => c.createdAt - a.createdAt)[0]; if (last) { await deleteActivity(last); refresh(); } } }); }
-    else if (b.dataset.actother) openActivitySheet(null, b.dataset.actother, !!b.dataset.actday);
+    else if (b.dataset.actother) openActivitySheet(null, b.dataset.actother, !!b.dataset.actday, !!b.dataset.actpram);
     else if (b.dataset.actedit) { const e = S.entries.get(b.dataset.actedit); if (e) openActivitySheet(e, e.kind, false); }
   };
 }
@@ -2400,7 +2400,8 @@ function openTimerPicker() {
     };
   } });
 }
-function openActivitySheet(item, kind0, pickDay) {
+function openActivitySheet(item, kind0, pickDay, pram0) {
+  const pramWas = item ? pramMins(item) : 0;
   let kind = item ? item.kind : kind0 || 'outdoors'; const who = whoChoices();
   let wi = Math.max(0, item ? who.findIndex((x) => x.name === item.srcName) : 0);
   openSheet(item ? 'Edit activity' : 'Add activity', `
@@ -2411,13 +2412,18 @@ function openActivitySheet(item, kind0, pickDay) {
     <div class="row2 field"><div><label class="label" for="ac-start">From</label><input class="input" type="time" id="ac-start" value="${esc(item ? item.time || '' : '')}"></div>
       <div><label class="label" for="ac-end">To</label><input class="input" type="time" id="ac-end" value="${esc(item ? item.end || '' : '')}"></div></div>
     ${who.length > 1 ? `<div class="field"><span class="label">Who</span><div class="chips" data-awho>${who.map((x, i) => `<button type="button" class="chip" data-aw="${i}" aria-pressed="${wi === i}">${esc(x.name)}</button>`).join('')}</div></div>` : ''}
+    <div class="field" id="ac-pramf"><label class="check"><input type="checkbox" id="ac-pram"${pramWas || pram0 ? ' checked' : ''}> <span>In the pram</span></label>
+      <div id="ac-pramm"><label class="label" for="ac-pmins">Minutes in the pram</label><input class="input" type="number" inputmode="numeric" min="1" max="720" id="ac-pmins" value="${pramWas && pramWas < item.mins ? pramWas : ''}" placeholder="All of it"></div>
+      <p class="hint">Time in the pram counts as outdoors, but not as moving.</p></div>
     <div id="ac-msg" hidden></div>
     <button type="button" class="btn primary block" data-act="ac-save">${item ? 'Save changes' : 'Add'}</button>
     ${item ? '<button type="button" class="btn danger block mt10" data-act="ac-del">Delete</button>' : ''}`, {
     onMount: (b) => {
+      const pramShow = () => { $('#ac-pramf', b).hidden = kind !== 'outdoors'; $('#ac-pramm', b).hidden = !$('#ac-pram', b).checked; };
+      $('#ac-pram', b).onchange = pramShow; pramShow();
       b.onclick = async (ev) => {
         const btn = ev.target.closest('button'); if (!btn) return;
-        if (btn.dataset.ak) { kind = btn.dataset.ak; $$('[data-ak]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); return; }
+        if (btn.dataset.ak) { kind = btn.dataset.ak; $$('[data-ak]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); pramShow(); return; }
         if (btn.dataset.aw !== undefined) { wi = +btn.dataset.aw; $$('[data-aw]', b).forEach((x) => x.setAttribute('aria-pressed', String(x === btn))); return; }
         const done = () => { closeSheet(); renderActivityCard(); renderOutlook(); if (S.tab === 'insights') renderInsights(); };
         if (btn.dataset.act === 'ac-del' && item) { await deleteActivity(item); done(); toast('Deleted'); return; }
@@ -2428,9 +2434,15 @@ function openActivitySheet(item, kind0, pickDay) {
         if (date > today()) return showMsg(msg, 'warn', "The date can't be in the future.");
         if (from && to) { const a = toMs(date, from); let z = toMs(date, to); if (z <= a) z += 86400000; mins = Math.round((z - a) / 60000); }
         if (!(mins >= 1 && mins <= 720)) return showMsg(msg, 'warn', 'Add the minutes, or a start and end time.');
+        const pv = $('#ac-pmins', b).value.trim(); const pm = Math.round(+pv); let pram;
+        if (kind === 'outdoors' && $('#ac-pram', b).checked) {
+          if (pv && !(pm >= 1)) return showMsg(msg, 'warn', 'Add the minutes in the pram, or leave it blank for all of it.');
+          if (pv && pm > mins) return showMsg(msg, 'warn', `That's more than the ${mins} min outdoors.`);
+          pram = pv ? pm : mins;
+        }
         const w = who[wi] || who[0];
-        if (item) await saveActivity({ ...item, kind, mins, date, time: from, end: from && to ? to : '', tod: todOf(from), src: w.src, srcName: w.name, updatedAt: Date.now() });
-        else await saveActivity(newActivity({ kind, mins, date, time: from, end: from && to ? to : '', src: w.src, srcName: w.name }));
+        if (item) await saveActivity({ ...item, kind, mins, pram, date, time: from, end: from && to ? to : '', tod: todOf(from), src: w.src, srcName: w.name, updatedAt: Date.now() });
+        else await saveActivity(newActivity({ kind, mins, pram, date, time: from, end: from && to ? to : '', src: w.src, srcName: w.name }));
         done(); toast(item ? 'Saved' : `Added ${mins} min`);
       };
     },
@@ -2450,7 +2462,7 @@ function activityInsightHTML() {
   const who = Array.from(by.entries()).filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]);
   const avg = totals.reduce((t, x) => t + x.moving, 0) / 14;
   return `<div class="card"><h3 class="card-title">Outdoors and active play</h3>
-    <p class="hint">Last 14 days: an average of ${min(avg)} a day (outdoors and active play together).</p>
+    <p class="hint">Last 14 days: an average of ${min(avg)} a day (outdoors and active play together, not time in the pram).</p>
     <div class="bars time-bars">${rows}</div>
     ${who.length > 1 ? `<h4 class="feel-sub">Who spent that time</h4><p class="hint">${who.map(([n, m]) => `${esc(n)} ${esc(min(m))}`).join(' · ')}</p>` : ''}</div>`;
 }

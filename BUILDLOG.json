@@ -1,5 +1,5 @@
 {
-  "version": "1.54.4",
+  "version": "1.55.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -340,6 +340,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.54.4 Steggles nuggets now use a weighed 16.8 g each instead of a 20 g guess, so iron is about 0.15 mg a nugget. Nuggets already logged update too."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.55.0 Outdoor time can be marked as In the pram, for all of it or some of the minutes. It counts toward Outdoors but not toward moving."
     }
   ]
 }

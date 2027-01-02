@@ -239,7 +239,7 @@ html[data-area="board"][data-skin][data-mode] #app .lo-switch button { border: 0
 #board > .update-slot .banner { margin: 0 16px; border-radius: 8px; } @media (min-width: 672px) { #board > .update-slot .banner { margin: 0 auto; } }
 #board > .update-slot .banner button { min-height: 44px; }
 
-/* ==== 1.55.0: one day at a time, the bag, and sending the week. Everything above works without this part. */
+/* ==== 1.57.0: one day at a time, the bag, and sending the week. Everything above works without this part. */
 /* full-height forms get the same dark top as the board, so the iPhone's clock can be read above them */
 html[data-area="board"] .sheet.full { background: linear-gradient(var(--head-bg) var(--safe-t), var(--bg) 0); } html[data-area="board"][data-skin] .sheet.full .sheet-head { padding-block: 8px; background: var(--head-bg); color: var(--head-ink); } html[data-area="board"] .sheet.full .sheet-head :is(h2, button) { color: inherit; } html[data-area="board"] .sheet.full .sheet-head :focus-visible { outline-color: var(--head-ink); }
 /* a message that's still showing when a form opens sits on that dark top, so it needs an edge of its own */
@@ -262,7 +262,7 @@ html[data-area="board"][data-mode="light"] #sheet-wrap.open ~ .toast { backgroun
 #bw-text { font-size: 1rem; line-height: 1.45; }
 @media (prefers-reduced-motion: no-preference) { .b-thing.just i { animation: b-tick .3s cubic-bezier(.3, 1.6, .5, 1); } }
 
-/* ==== 1.56.0: notifications */
+/* ==== 1.58.0: notifications */
 .b-steps { margin: 16px 0; padding-left: 22px; } .b-steps li { padding-left: 4px; } .b-steps li + li { margin-top: 16px; } .b-steps .b-row { margin-top: 10px; } .b-steps .field { margin-top: 10px; } .b-steps summary { display: inline-block; padding: 10px 0; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .b-code { max-height: 260px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font: 400 .76rem/1.5 var(--mono); -webkit-user-select: all; user-select: all; }
 #b-note { position: fixed; z-index: 90; inset: calc(var(--safe-t) + 8px) 8px auto; max-width: 480px; margin-inline: auto; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 11px; padding: 12px 14px; border: 1px solid #ffffff2e; border-radius: 20px; background: #26313c; color: #f4f6f8; font: 400 .95rem/1.35 -apple-system, var(--sans); text-align: left; }
@@ -270,7 +270,7 @@ html[data-area="board"][data-mode="light"] #sheet-wrap.open ~ .toast { backgroun
 #b-note.off { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { #b-note { animation: b-note .35s cubic-bezier(.2, .8, .3, 1); transition: opacity .25s, transform .25s; } #b-note.off { transform: translateY(-20px); } @keyframes b-note { from { transform: translateY(-130%); } } }
 
-/* ==== 1.58.0: a shorter main page. Everything above works without this part. */
+/* ==== 1.60.0: a shorter main page. Everything above works without this part. */
 /* numbers inside a sentence are the same lettering as the words around them. The calendar, the big dates and the time column keep their own. */
 :root { --num: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 #board :is(p, .b-soft, .b-chg) { font-variant-numeric: normal; } #board .b-item time { font-variant-numeric: tabular-nums; }
@@ -292,7 +292,7 @@ button.b-hand { position: relative; border: 0; text-align: left; font: inherit; 
 .b-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; } .b-tags .b-chip { font-size: .86rem; } .b-open { padding: 1px 8px; border: 1px dashed var(--alert); border-radius: 4px; color: var(--alert); font-size: .86rem; font-weight: 600; } .b-next > svg { width: 20px; height: 20px; fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (hover: hover) { .b-next:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } .b-next:hover .b-date b { text-decoration: none; } }
 
-/* ==== 1.59.0: getting ready for the first day, and details you can tap. Everything above works without this part. */
+/* ==== 1.61.0: getting ready for the first day, and details you can tap. Everything above works without this part. */
 /* it hangs off the countdown, with a mark for each job in the colour of whoever did it */
 .b-sleeps:has(+ .b-ready) { border-radius: 8px 8px 0 0; } #b-body > .b-ready { display: block; width: 100%; margin-top: 0; padding: 12px 16px 14px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--card); color: inherit; font: 400 1rem/1.5 var(--sans); text-align: left; }
 .b-ready > * + * { margin-top: 8px; } .b-ready b { font-weight: 600; } .b-ready > .b-soft { display: block; }
@@ -302,10 +302,13 @@ button.b-hand { position: relative; border: 0; text-align: left; font: inherit; 
 #board .b-pre a { display: inline; margin: 0; padding: 3px 0; } .b-line a.b-btn { display: inline-flex; align-items: center; margin: 0; padding: 8px 4px; } .b-line > .b-row:has([data-b="sendinfo"]) { flex: none; gap: 4px 10px; }
 .b-item.b-task { grid-template-columns: 44px minmax(0, 1fr) auto; align-items: start; gap: 10px 12px; padding: 13px 0; } .b-item.b-task > div > * + * { margin-top: 5px; } #b-body .b-item.b-task > .b-btn { margin: -4px 0 0; } .b-task .b-row { row-gap: 2px; }
 
-/* ==== 1.60.0: dates from a letter. Everything above works without this part. */
+/* ==== 1.62.0: dates from a letter. Everything above works without this part. */
 .b-wide { display: block; width: 100%; margin-bottom: 16px; border-color: var(--edge); text-align: center; } #bl-text { font-size: 1rem; line-height: 1.45; }
 .b-finds { margin-bottom: 14px; border-bottom: 1px solid var(--line); } .b-found { border-top: 1px solid var(--line); } .b-found .b-job { border: 0; } .b-more { padding: 0 0 14px 36px; } .b-more > * + * { margin-top: 10px; } .b-more .field { margin-bottom: 0; } .b-more > .b-two { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .b-more [data-when] > * + * { margin-top: 10px; } .b-more .label { display: block; margin: 0; } .b-more .label .input { margin-top: 6px; }
 #b-docs > * + .b-box { margin-top: 12px; } .b-job { font-size: 1rem; } .b-more > .b-two { display: flex; flex-wrap: wrap; } .b-more > .b-two .select { flex: 1 1 158px; width: auto; }
 button.b-hand { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; } .b-box .b-row > a:not(.b-btn) { padding: 10px 0; }
 /* the same in every look the journal can have */
 :root[data-area="board"][data-skin] .sheet-head { border-bottom: 0; } :root[data-area="board"][data-skin] .sheet-head h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -.02em; line-height: 1.45; } #app #b-tabs button { gap: 3px; }
+
+/* ==== 1.63.0: each day in the holiday calendar says which day it is */
+.b-cells button > i { font: 600 .78rem/1.2 var(--sans); letter-spacing: -.01em; } .b-cells button > i + span { margin-top: -3px; }

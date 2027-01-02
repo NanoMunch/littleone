@@ -1,5 +1,5 @@
 {
-  "version": "1.62.0",
+  "version": "1.63.0",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -372,6 +372,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.62.0 Add dates from a letter or email. Paste the words in, and the Family board finds the dates, times and places, works out which are jobs, shorter school days or days off, and lets you check each one before it's added. It's all read on your phone. You'll find it when you add a date, and in Documents."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.63.0 The holiday care calendar shows the day of the week above each date."
     }
   ]
 }

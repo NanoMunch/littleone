@@ -1,5 +1,5 @@
 {
-  "version": "1.54.2",
+  "version": "1.54.3",
   "changelog": [
     {
       "date": "2026-10-17",
@@ -332,6 +332,10 @@
     {
       "date": "2027-01-02",
       "notes": "1.54.2 Steggles tempura nuggets added, counted one by one in halves. The label has no nugget weight or iron, so both are estimates: 20 g and about 0.18 mg of iron each."
+    },
+    {
+      "date": "2027-01-02",
+      "notes": "1.54.3 The Iron today card stays on Today when an iron plan ends, has a day off or is removed, as long as iron has been given in the last 30 days. It can still be switched on or off in Settings, What I track."
     }
   ]
 }

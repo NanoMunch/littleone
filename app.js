@@ -20,7 +20,7 @@ import { IRON_RE, IRON_REF, IRON_FOOD, PORTION_SHARE, cleanIron, cleanIronMg, pl
 import { moveTargets, moveTotals, moveNudge, screenCounted, screenNote } from './moves.js';
 import { growthPercentile, valueAtPercentile, ageMonths, pctText, ageText, normCdf } from './growth.js';
 
-export const APP_VERSION = '1.54.2';
+export const APP_VERSION = '1.54.3';
 
 // ---------------------------------------------------------------- constants
 export const CATS = [
@@ -1686,7 +1686,14 @@ async function simpleSettingsClick(ev, sec) {
 const ironCfg = () => cleanIron(S.profile && S.profile.iron);
 async function saveIron(c) { S.profile = { ...S.profile, iron: cleanIron({ ...ironCfg(), ...c, updatedAt: Date.now() }), updatedAt: Date.now() }; await kvSet('profile', S.profile); scheduleSync(300); }
 const ironPlans = (date = today()) => Object.entries(medPlans()).filter(([, p]) => !p.removed && isIronPlan(p, fullContents) && (!date || activeOn(p, date)));
-export const ironOn = () => !isHelper() && (ironCfg().on === null ? ironPlans().length > 0 : ironCfg().on);
+// Until it's switched on or off by hand, iron shows while there's an iron plan (including its days off and after it ends), or
+// an iron supplement or medicine has been given in the last 30 days, so it doesn't vanish when a plan is changed.
+const ironInUse = () => {
+  if (ironPlans('').length) return true; const from = addDays(today(), -30);
+  for (const e of S.entries.values()) if (e && !e.deleted && e.date >= from && (e.cat === 'supplement' || e.cat === 'medication') && IRON_RE.test(e.med || '')) return true;
+  return false;
+};
+export const ironOn = () => !isHelper() && (ironCfg().on === null ? ironInUse() : ironCfg().on);
 function ironAgeKey() {
   const b = /^(\d{4})-(\d{2})/.exec(S.profile.childBirth || ''); if (!b) return AGE_GROUPS[S.profile.nrvAge] ? S.profile.nrvAge : '4-8';
   const n = new Date(); const yrs = (n.getFullYear() - +b[1]) + (n.getMonth() + 1 - +b[2]) / 12;
@@ -1810,7 +1817,7 @@ function openIronFood() {
 function ironFieldHTML() {
   const c = ironCfg(); const on = ironOn(); const ps = ironPlans('');
   return `<h3>Iron</h3><p class="hint">A daily total of iron from iron medicines, supplements and food, on Today and in reports.</p>
-    <label class="toggle"><span>Track iron<small>${c.on === null ? (on ? 'On because an iron medicine is in the plan' : 'Off') : ''}</small></span><span class="switch"><input type="checkbox" data-iron="on" ${on ? 'checked' : ''}><span></span></span></label>
+    <label class="toggle"><span>Track iron<small>${c.on === null ? (on ? 'On because you give or log iron' : 'Off') : ''}</small></span><span class="switch"><input type="checkbox" data-iron="on" ${on ? 'checked' : ''}><span></span></span></label>
     <label class="toggle"><span>Count iron from food<small>Rough amounts for a small child's serve</small></span><span class="switch"><input type="checkbox" data-iron="food" ${c.food ? 'checked' : ''}><span></span></span></label>
     <div class="field"><label class="label" for="ir-ref">Daily reference (mg)</label><input class="input" id="ir-ref" type="number" inputmode="decimal" min="1" max="200" step="0.5" placeholder="${IRON_REF[ironAgeKey()]}" value="${c.ref || ''}">
     <p class="hint">Leave blank for ${IRON_REF[ironAgeKey()]} mg, the recommended daily intake for ${esc(AGE_GROUPS[ironAgeKey()])} (NHMRC). That's for everyday eating, not a treatment dose. Doses prescribed for low iron are worked out by the doctor and are usually much higher.</p></div>
